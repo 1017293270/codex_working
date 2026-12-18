@@ -1,0 +1,8 @@
+state/
+*.log
+.DS_Store
+Thumbs.db
+node_modules/
+.impeccable/
+.env
+.env.*

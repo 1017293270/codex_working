@@ -1,0 +1,13 @@
+{
+  "name": "astra-architect",
+  "displayName": "Codex 工作台",
+  "description": "完全独立自包含的顶级架构师协同插件：内置专属运行器与极简类 Claude 桌面端右侧「Codex 工作台」，支持自由切换 Codex 模型、毫秒级流式查看输出详情、实时过程与 Gemini 发出的原始提示词。",
+  "version": "2.3.0",
+  "repository": "https://github.com/1017293270/codex_working",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "先和 Codex 讨论打磨方案，定案后多路并行开发",
+    "先帮我生图定好页面视觉风格，再指挥 Codex 落地并视觉验收",
+    "把这个复杂 Bug 派给双路 Codex 并行交叉排查根因后再精准修复"
+  ]
+}

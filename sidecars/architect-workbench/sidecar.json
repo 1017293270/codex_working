@@ -1,0 +1,17 @@
+{
+  "display_name": "Codex 工作台",
+  "description": "极简独立右侧工作台：支持切换 Codex 模型、毫秒级流式查看多路任务输出详情、实时过程与 Gemini 原始提示词。",
+  "command": "node",
+  "args": ["server.mjs"],
+  "restart_policy": "on-failure",
+  "has_web_ui": true,
+  "ui_config": {
+    "views": [
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/",
+        "title": "Codex 工作台"
+      }
+    ]
+  }
+}

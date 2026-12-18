@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="arch-apex" x1="20%" y1="8%" x2="80%" y2="92%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="gold-beam" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="node-main" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="node-cv" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <filter id="soft-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1E1B4B" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Outer subtle octagonal blueprint ring -->
+  <polygon points="64,12 101,27 116,64 101,101 64,116 27,101 12,64 27,27"
+           stroke="url(#arch-apex)" stroke-width="3.5" stroke-opacity="0.35" stroke-linejoin="round"/>
+
+  <!-- Orchestration & Cross-Validation links -->
+  <g stroke-linecap="round">
+    <line x1="64" y1="36" x2="64" y2="86" stroke="url(#arch-apex)" stroke-width="4"/>
+    <line x1="64" y1="36" x2="31" y2="88" stroke="url(#arch-apex)" stroke-width="3.2" stroke-opacity="0.8"/>
+    <line x1="64" y1="36" x2="97" y2="88" stroke="url(#arch-apex)" stroke-width="3.2" stroke-opacity="0.8"/>
+    <!-- Cross-validation verification arc between left & right validators -->
+    <path d="M37,92 Q64,109 91,92" stroke="url(#gold-beam)" stroke-width="3.2" stroke-dasharray="5 4" fill="none"/>
+  </g>
+
+  <!-- Top Architect Apex (Antigravity Commander Diamond/Prism) -->
+  <g filter="url(#soft-glow)">
+    <polygon points="64,17 82,36 64,53 46,36" fill="url(#arch-apex)"/>
+    <polygon points="64,24 74,36 64,45 54,36" fill="#FFFFFF" fill-opacity="0.92"/>
+    <circle cx="64" cy="36" r="4" fill="url(#gold-beam)"/>
+  </g>
+
+  <!-- Bottom Center Primary Executor Node (Astra 6.3) -->
+  <g filter="url(#soft-glow)">
+    <circle cx="64" cy="86" r="13" fill="url(#node-main)"/>
+    <path d="M58.5,82 L63.5,86 L58.5,90" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="66" y1="90" x2="71" y2="90" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+
+  <!-- Left & Right Parallel Cross-Validator Nodes (Blind Audit Astras) -->
+  <g filter="url(#soft-glow)">
+    <circle cx="31" cy="89" r="10.5" fill="url(#node-cv)"/>
+    <path d="M26.5,89 L29.7,92.2 L35.8,86" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <circle cx="97" cy="89" r="10.5" fill="url(#node-cv)"/>
+    <path d="M92.5,89 L95.7,92.2 L101.8,86" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
