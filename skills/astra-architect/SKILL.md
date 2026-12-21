@@ -11,9 +11,9 @@ description: >-
   Codex cross-validation (asking the user rather than forcing automatic review).
 ---
 
-# Codex 工作台 v2.4 · 顶级架构师 × Codex 并行开发与按需审查工作流
+# Codex 工作台 v2.5 · 顶级架构师 × Codex 并行开发与按需审查工作流
 
-> **核心理念**：**完全独立自包含、零多余仪式感、审核权交给用户**。内置 `scripts/run-astra.mjs` 直调本机 `codex` CLI，配套右侧毛玻璃质感 [Codex 工作台](sidecar://astra-architect/architect-workbench/)——支持顶栏快速切换 Codex 模型、独立「模型与思考强度」配置页按场景（开发/审查/方案/修改/排查）自定义思考强度，并用紧凑小列表 + 超大阅读区毫秒级流式展示 **Codex 输出详情**、**Gemini 发给它的完整提示词** 与 **实时过程流**。其余汇报、沟通、方案拍板与是否开启审查由 Antigravity 在左侧聊天里自然与用户确认。
+> **核心理念**：**完全独立自包含、零多余仪式感、审核权交给用户**。内置 `scripts/run-astra.mjs` 直调本机 `codex` CLI，配套右侧毛玻璃质感 [Codex 工作台](sidecar://astra-architect/architect-workbench/)——支持默认/分场景模型与响应速度切换、按场景（开发/审查/方案/修改/排查）自定义思考强度、查看代码 Diff 与多路结果对比、双层折叠美化报告，以及一键无损更新。其余汇报、沟通、方案拍板与是否开启审查由 Antigravity 在左侧聊天里自然与用户确认。
 
 ---
 
@@ -28,7 +28,7 @@ description: >-
 
 ## 2. 任务分级与算力路由（按复杂度自然匹配，不杀鸡用牛刀）
 
-默认同时省略 `--model` 与 `--effort`，让 `run-astra.mjs` 自动采用用户在右侧 [Codex 工作台](sidecar://astra-architect/architect-workbench/) 选定的模型（未选时默认 `gpt-6.3-astra`）以及在独立「模型与思考强度」配置页里为对应场景设定的思考强度（开发 `execute` / 审查 `review` / 方案 `plan` / 修改 `resume` / 排查 `debug`，未配置时默认 `high`）；仅当用户当轮明确指定临时强度或模型时，再显式传 `--effort` / `--model` 单次覆盖：
+默认同时省略 `--model`、`--effort` 与 `--service-tier`，让 `run-astra.mjs` 自动采用用户在右侧 [Codex 工作台](sidecar://astra-architect/architect-workbench/) 设定的默认/分场景模型（未选时默认 `gpt-6.3-astra`）、响应速度（标准/极速）以及对应场景的思考强度（开发 `execute` / 审查 `review` / 方案 `plan` / 修改 `resume` / 排查 `debug`，未配置时默认 `high`）；仅当用户当轮明确指定临时参数时，再显式传参单次覆盖：
 
 | 级别 | 判定标准 | 执行方式 | 事后独立审查（默认先问用户） | 思考强度来源 |
 | :--- | :--- | :--- | :--- | :--- |

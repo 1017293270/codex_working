@@ -345,6 +345,98 @@ test('explicit model overrides the saved selection once and invalid selections l
   }
 });
 
+test('set-model edits and resets one category without changing other settings or the global response', t => {
+  const f = fixture(t);
+  const set = (...args) => JSON.parse(f.cli(['set-model', ...args]).stdout);
+  const plan = ['--category', 'plan'];
+  assert.deepEqual(set(...plan, '--model', 'planner'), { ok: true, category: 'plan', model: 'planner',
+    models_by_category: { plan: 'planner' } });
+  assert.deepEqual(set('--model', 'global'), { ok: true, model: 'global' });
+  f.cli(['set-effort', ...plan, '--effort', 'max']);
+  assert.deepEqual(set('--model', 'Debug_2.1', '--category', 'debug'), {
+    ok: true, category: 'debug', model: 'Debug_2.1', models_by_category: { plan: 'planner', debug: 'Debug_2.1' },
+  });
+  const before = read(f.stateFile);
+  for (const args of [
+    ['--reset'], ['--reset', '--model', 'bad'], [...plan, '--model', 'bad', '--reset'], plan,
+    [...plan, '--model', 'bad/model'], [...plan, '--model', 'a'.repeat(81)],
+    ['--category', 'constructor', '--reset'], ['--category', 'unknown', '--model', 'x'],
+    [...plan, '--category', 'resume', '--reset'],
+  ]) f.cli(['set-model', ...args], 2);
+  assert.equal(read(f.stateFile), before);
+  assert.deepEqual(set(...plan, '--reset'), { ok: true, category: 'plan', reset: true,
+    models_by_category: { debug: 'Debug_2.1' } });
+  assert.deepEqual(f.data().settings.models_by_category, { debug: 'Debug_2.1' });
+  assert.deepEqual(set('--reset', '--category', 'debug'), { ok: true, category: 'debug', reset: true,
+    models_by_category: {} });
+  assert.deepEqual(f.data().settings, { model: 'global', efforts: { plan: 'max' } });
+  assert.deepEqual(f.data().conversations, {});
+  assert.equal(f.data().version, 1);
+});
+
+test('runs prefer CLI, role category, global then default model and adapt effort to the winner', t => {
+  const f = fixture(t);
+  function checkModel(model, effort, ...flags) {
+    const result = f.cli([...f.run, '--role', 'plan-defensive', ...flags]);
+    const { args } = f.trace();
+    assert.equal(args[args.indexOf('-m') + 1], model);
+    assert.equal(f.last().model, model);
+    assert.equal(f.last().effort, effort);
+    assert.ok(args.includes('model_reasoning_effort=' + effort));
+    return result;
+  }
+  checkModel('gpt-6.3-astra', 'high');
+  f.cli(['set-model', '--model', 'global']);
+  f.cli(['set-effort', '--category', 'plan', '--effort', 'ultra']);
+  f.cli(['set-model', '--category', 'execute', '--model', 'executor']);
+  fs.writeFileSync(path.join(f.env.CODEX_HOME, 'models_cache.json'), JSON.stringify({ models: [
+    { slug: 'global', supported_reasoning_levels: ['max'] },
+    { slug: 'planner', supported_reasoning_levels: ['low', 'xhigh'] },
+    { slug: 'one-off', supported_reasoning_levels: ['ultra'] },
+  ] }));
+  checkModel('global', 'max');
+  f.cli(['set-model', '--category', 'plan', '--model', 'planner']);
+  const saved = f.data().settings;
+  checkModel('one-off', 'ultra', '--model', 'one-off');
+  assert.match(checkModel('planner', 'xhigh').stderr, /planner.*ultra.*xhigh/);
+  checkModel('planner', 'ultra', '--effort', 'ultra');
+  assert.deepEqual(f.data().settings, saved);
+  f.cli(['set-model', '--category', 'plan', '--reset']);
+  checkModel('global', 'max');
+  const state = f.data();
+  for (const invalid of ['bad/slug', ' padded ', ['planner'], 'x'.repeat(81)]) {
+    state.settings.models_by_category.plan = invalid;
+    fs.writeFileSync(f.stateFile, JSON.stringify(state));
+    checkModel('global', 'max');
+  }
+});
+
+test('set-service-tier persists a global default and run flags override it for one invocation', t => {
+  const f = fixture(t);
+  const set = tier => JSON.parse(f.cli(['set-service-tier', '--service-tier', tier]).stdout);
+  for (const args of [[], ['--service-tier', 'fast'], ['--service-tier', 'priority', ...conv],
+    ['--service-tier', 'default', '--service-tier', 'priority']]) f.cli(['set-service-tier', ...args], 2);
+  assert.deepEqual(fs.readdirSync(f.env.ASTRA_STATE_DIR), []);
+  assert.deepEqual(set('priority'), { ok: true, service_tier: 'priority' });
+  assert.deepEqual(f.data().conversations, {});
+  f.cli(['set-model', '--model', 'saved']);
+  function checkTier(tier, ...flags) {
+    f.cli([...f.run, ...flags]);
+    assert.equal(f.last().service_tier, tier);
+    assert.equal(f.trace().args.includes('service_tier=priority'), tier === 'priority');
+  }
+  checkTier('default', '--service-tier', 'default');
+  checkTier('priority');
+  assert.deepEqual(set('default'), { ok: true, service_tier: 'default' });
+  checkTier('priority', '--service-tier', 'priority');
+  checkTier('default');
+  assert.deepEqual(f.data().settings, { model: 'saved', service_tier: 'default' });
+  const state = f.data();
+  state.settings.service_tier = 'unknown';
+  fs.writeFileSync(f.stateFile, JSON.stringify(state));
+  checkTier('default');
+});
+
 test('set-effort persists sparse overrides, updates one category and resets without losing settings', t => {
   const f = fixture(t);
   const defaults = { execute: 'high', review: 'high', plan: 'high', resume: 'high', debug: 'high' };
@@ -684,6 +776,20 @@ test('history caps evict completed runs first and preserve active lanes', t => {
   f.cli(['set-phase', '--conv-id', 'conv-live-40']);
   assert.equal(Object.keys(f.data().conversations).length, 40);
   assert.equal(f.runs().filter(r => r.status === 'running').length, 42);
+});
+
+test('late telemetry cannot restore a run removed during cancellation', async t => {
+  const f = fixture(t);
+  f.env.GATE = path.join(f.tmp, 'release');
+  const child = f.launch(f.run);
+  await until(() => fs.existsSync(f.stateFile) && f.last()?.session_id === 'thread-123');
+  const state = f.data();
+  delete state.runs[f.last().run_id];
+  fs.writeFileSync(f.stateFile, JSON.stringify(state));
+  fs.writeFileSync(f.env.GATE, '');
+  const result = await child.done;
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(f.data().runs, {});
 });
 
 for (const flag of ['cancelled', 'cancel_requested']) {

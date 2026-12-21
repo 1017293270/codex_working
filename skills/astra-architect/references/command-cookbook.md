@@ -3,7 +3,7 @@
 > **字面量绝对路径铁律**：永远直接写完整绝对路径，不要使用 `$VAR`、`$(...)`、`&&`、`;` 或 `|` 拼接命令。
 >
 > 内置运行器：`node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs`
-> 右侧毛玻璃工作台：`[Codex 工作台](sidecar://astra-architect/architect-workbench/)`（默认同时省略 `--model` 与 `--effort` 即可自动采用你在工作台选定的 Codex 模型与各场景思考强度；仅单次覆盖时再显式传入！）
+> 右侧毛玻璃工作台：`[Codex 工作台](sidecar://astra-architect/architect-workbench/)`（默认同时省略 `--model`、`--effort` 与 `--service-tier` 即可自动采用你在工作台设定的默认/分场景模型、响应速度与各场景思考强度；仅单次覆盖时再显式传入！）
 
 ---
 
@@ -65,8 +65,10 @@ node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs re
 ```bash
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs resume /abs/path/to/workspace /abs/path/to/artifact_dir/scratch/fix_r1.md --session <executor_session_id> --conv-id "conv-<Conversation ID>" --role resume --label "定点修改"
 
-# CLI 手动切换工作台默认模型（与工作台顶栏/配置页双向同步）
+# CLI 手动切换默认/分场景模型、响应速度与思考强度（与工作台双向同步）
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-model --model gpt-6.3-astra
+node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-model --category resume --model gpt-6.2-sol
+node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-service-tier --service-tier priority
 
 # CLI 按场景配置思考强度（category: execute|review|plan|resume|debug，effort: low|medium|high|xhigh|max|ultra）
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-effort --category review --effort xhigh

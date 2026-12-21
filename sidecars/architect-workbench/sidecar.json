@@ -1,6 +1,6 @@
 {
   "display_name": "Codex 工作台",
-  "description": "毛玻璃质感独立右侧工作台：支持切换 Codex 模型、独立界面按场景配置思考强度（开发/审查/方案/修改/排查），并毫秒级流式查看多路任务输出详情、实时过程与 Gemini 原始提示词。",
+  "description": "毛玻璃质感独立右侧工作台：支持模型/速度/分场景思考强度配置、代码 Diff 与多路对比、报告双层收起、任务管理与一键无损更新。",
   "command": "node",
   "args": ["server.mjs"],
   "restart_policy": "on-failure",

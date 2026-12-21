@@ -232,11 +232,27 @@ test("GET update-check compares numeric versions and prereleases against the loc
     ["2.3.9", false], ["v3.0.0-beta.1", true], ["2.4.0-rc.1", false], ["2.4.0+build.7", false]]) {
     version = latest;
     assert.deepEqual(await request("GET", "/api/update-check?force=1", 200), {
-      ok: true, current_version: "2.4.0", latest_version: latest, has_update: newer,
+      ok: true, current_version: "2.4.0", latest_version: latest, has_update: newer, changelog: [],
       check_failed: false, error: "", updating: false, checked_at: 1797825000, repository: defaultRepository,
     });
   }
   assert.deepEqual([...new Set(urls)], ["https://raw.githubusercontent.com/1017293270/codex_working/main/plugin.json"]);
+});
+
+test("GET update-check trims at most six nonempty changelog strings from the remote manifest", async t => {
+  const { pluginRoot, writeManifest } = updateFixture(t);
+  writeManifest({ changelog: ["local only"] });
+  let changelog = [false, "  First  ", " \n ", null, 123, { value: "skip" }, " " + "x".repeat(170),
+    " 三 ", "", "4", "5", " 6\n", "7"];
+  const fetchImpl = async url => url.startsWith("https://api.github.com/")
+    ? Response.json({ version: "2.5.0", changelog }) : new Response(null, { status: 503 });
+  const request = standaloneRequest(createWorkbenchApi({ pluginRoot, fetchImpl }));
+  const check = (query = "") => request("GET", "/api/update-check" + query, 200);
+  const expected = ["First", "x".repeat(160), "三", "4", "5", "6"];
+  assert.deepEqual((await check()).changelog, expected);
+  changelog = "wrong type";
+  assert.deepEqual((await check()).changelog, expected);
+  assert.deepEqual((await check("?force=1")).changelog, []);
 });
 
 test("update-check caches successes per plugin and branch for ten minutes and accepts both force values", async t => {
@@ -290,10 +306,46 @@ test("update-check falls back once to raw GitHub API content with an encoded bra
   }
 });
 
+test("update-check uses curl once after both default fetches fail and skips it for injected fetch or Windows", async t => {
+  const { pluginRoot } = updateFixture(t);
+  const calls = [];
+  const offline = async url => {
+    calls.push(url);
+    throw new Error("offline");
+  };
+  t.mock.method(globalThis, "fetch", offline);
+  const exec = t.mock.method(childProcess, "execFile", (command, args, options, done) => {
+    calls.push([command, ...args]);
+    done(null, JSON.stringify({ version: "2.5.0", changelog: ["  From curl  "] }));
+  });
+  const platform = process.platform;
+  t.after(() => Object.defineProperty(process, "platform", { value: platform }));
+  Object.defineProperty(process, "platform", { value: "win32" });
+  assert.equal((await createWorkbenchApi({ pluginRoot }).updateCheck()).check_failed, true);
+  Object.defineProperty(process, "platform", { value: "darwin" });
+  const injected = createWorkbenchApi({ pluginRoot, fetchImpl: offline });
+  assert.equal((await injected.updateCheck()).check_failed, true);
+  assert.equal(exec.mock.callCount(), 0);
+  assert.equal(calls.length, 4);
+  calls.length = 0;
+  const api = createWorkbenchApi({ pluginRoot });
+  const result = await api.updateCheck();
+  const raw = "https://raw.githubusercontent.com/1017293270/codex_working/main/plugin.json";
+  assert.deepEqual(calls, [raw, "https://api.github.com/repos/1017293270/codex_working/contents/plugin.json?ref=main",
+    ["curl", "-fsSL", "--max-time", "6", raw]]);
+  assert.equal(result.has_update, true);
+  assert.deepEqual(result.changelog, ["From curl"]);
+  exec.mock.mockImplementation((command, args, options, done) => done(new Error("offline")));
+  const failed = await api.updateCheck({ force: "1" });
+  assert.equal(failed.check_failed, true);
+  assert.deepEqual(failed.changelog, []);
+  assert.equal(exec.mock.callCount(), 2);
+});
+
 test("update-check returns HTTP 200 without caching network, JSON or version errors", async t => {
   const { pluginRoot, manifest } = updateFixture(t);
   t.mock.method(Date, "now", () => 1797825000000);
-  const failed = { ok: true, current_version: "2.4.0", latest_version: "", has_update: false,
+  const failed = { ok: true, current_version: "2.4.0", latest_version: "", has_update: false, changelog: [],
     check_failed: true, error: "检查更新失败，请检查网络连接", updating: false,
     checked_at: 1797825000, repository: defaultRepository };
   let calls = 0, respond;
@@ -417,8 +469,11 @@ function installerFixture(t) {
   // Even unexpected fallback paths must never contact a remote repository.
   const git = t.mock.fn((args, options, done) => done(new Error("offline")));
   const execFile = childProcess.execFile;
-  t.mock.method(childProcess, "execFile", (command, args, options, done) =>
-    command === "git" ? git(args, options, done) : execFile(command, args, options, done));
+  t.mock.method(childProcess, "execFile", (command, args, options, done) => {
+    if (command === "git") return git(args, options, done);
+    if (command === "curl") return done(new Error("Unexpected network access"));
+    return execFile(command, args, options, done);
+  });
   return { ...f, source, read, remote, archive, git };
 }
 
@@ -580,6 +635,52 @@ test("POST update falls back to a noninteractive shallow clone after extraction 
   assert.equal(git.mock.callCount(), 2);
 });
 
+test("POST update tries bounded curl before Git only for the default non-Windows fetch",
+  { skip: process.platform === "win32" }, async t => {
+  const { pluginRoot, archive, git, read } = installerFixture(t);
+  const release = archive();
+  const offline = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const curlFallback = t.mock.fn(async args => fs.writeFileSync(args.at(-2), release));
+  const api = createWorkbenchApi({ pluginRoot, curlFallback });
+  assert.equal((await api.update()).version, "2.5.0");
+  assert.equal(read("scripts/run-astra.mjs"), "remote scripts/run-astra.mjs");
+  assert.equal(offline.mock.callCount(), 1);
+  assert.equal(git.mock.callCount(), 0);
+  assert.equal(curlFallback.mock.callCount(), 1);
+  const [args] = curlFallback.mock.calls[0].arguments;
+  const file = args.at(-2);
+  assert.deepEqual(args, ["-fsSL", "--max-time", "25", "--max-filesize", "26214400", "-o", file,
+    defaultRepository + "/archive/refs/heads/main.tar.gz"]);
+  assert.equal(path.basename(file), "archive.tar.gz");
+  assert.equal(fs.existsSync(path.dirname(file)), false);
+  curlFallback.mock.mockImplementation(async () => { throw new Error("offline"); });
+  checkError(await api.update(), 502);
+  assert.equal(curlFallback.mock.callCount(), 2);
+  assert.equal(git.mock.callCount(), 1);
+  checkError(await createWorkbenchApi({ pluginRoot, fetchImpl: offline, curlFallback }).update(), 502);
+  assert.equal(curlFallback.mock.callCount(), 2);
+  assert.equal(git.mock.callCount(), 2);
+});
+
+test("POST update keeps archive redirect and size checks when curl is available", async t => {
+  const { pluginRoot, git } = installerFixture(t);
+  let response;
+  t.mock.method(globalThis, "fetch", async () => response);
+  const curlFallback = t.mock.fn(async () => { throw new Error("offline"); });
+  const api = createWorkbenchApi({ pluginRoot, curlFallback });
+  for (response of [
+    new Response(null, { status: 302, headers: { location: "https://example.org/archive" } }),
+    new Response(null, { status: 302, headers: { location: "invalid" } }),
+    new Response(null, { headers: { "content-length": "26214401" } }),
+    new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new Uint8Array(26214401));
+      controller.close();
+    } })),
+  ]) checkError(await api.update(), 502);
+  assert.equal(curlFallback.mock.callCount(), 0);
+  assert.equal(git.mock.callCount(), 4);
+});
+
 test("POST update stops oversized downloads with or without content-length and cleans failed attempts", async t => {
   const { pluginRoot, git, read } = installerFixture(t);
   const chunk = new Uint8Array(1024 * 1024);
@@ -632,6 +733,7 @@ test("settings and board merge only valid saved efforts without changing legacy 
   const { api, root, state, save, file } = modelFixture(t);
   fs.writeFileSync(path.join(root, "config.toml"), 'model = "configured"\n');
   const defaults = { ...api.models(), efforts: defaultEfforts, saved_efforts: {}, default_efforts: defaultEfforts,
+    service_tier: "default", default_service_tier: "default", models_by_category: {},
     effort_levels: ["low", "medium", "high", "xhigh", "max", "ultra"] };
   assert.deepEqual(api.settings(), defaults);
   assert.deepEqual(api.board().efforts, defaultEfforts);
@@ -647,6 +749,30 @@ test("settings and board merge only valid saved efforts without changing legacy 
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), state);
 });
 
+test("settings and board expose only valid model overrides and service tiers from version 1 state", t => {
+  const { api, state, save, file } = modelFixture(t);
+  const legacy = api.models();
+  for (const settings of [
+    undefined,
+    { service_tier: "fast", models_by_category: ["invalid"] },
+    { service_tier: "priority", models_by_category: { plan: "Plan_v2.0", execute: "x".repeat(80),
+      review: "bad/name", debug: ["bad"], resume: " padded ", lane: "unused", constructor: "ignored" } },
+  ]) {
+    state.settings = settings;
+    save();
+    const before = fs.readFileSync(file);
+    const current = api.settings();
+    assert.equal(current.default_service_tier, "default");
+    const priority = settings?.service_tier === "priority";
+    for (const result of [current, api.board()]) {
+      assert.equal(result.service_tier, priority ? "priority" : "default");
+      assert.deepEqual(result.models_by_category, priority ? { plan: "Plan_v2.0", execute: "x".repeat(80) } : {});
+    }
+    assert.deepEqual(api.models(), legacy);
+    assert.deepEqual(fs.readFileSync(file), before);
+  }
+});
+
 test("saveSettings combines model and partial overrides, clears keys and resets before applying replacements", async t => {
   const { api, state, file, save } = modelFixture(t);
   state.settings = { model: "old", extra: { keep: true }, efforts: { review: "low", debug: "max" } };
@@ -654,7 +780,8 @@ test("saveSettings combines model and partial overrides, clears keys and resets 
   let revision = state.revision;
   async function update(data, saved_efforts, selected_model = "new-2.0") {
     const efforts = { ...defaultEfforts, ...saved_efforts };
-    assert.deepEqual(await api.saveSettings(data), { ok: true, selected_model, efforts, saved_efforts });
+    assert.deepEqual(await api.saveSettings(data), { ok: true, selected_model, efforts, saved_efforts,
+      service_tier: "default", models_by_category: {} });
     const saved = JSON.parse(fs.readFileSync(file));
     assert.equal(saved.revision, ++revision);
     assert.deepEqual(saved.settings.extra, state.settings.extra);
@@ -672,6 +799,39 @@ test("saveSettings combines model and partial overrides, clears keys and resets 
   await update({ reset_efforts: true }, {}, "other");
 });
 
+test("saveSettings updates the tier and sparse category models together or independently", async t => {
+  const { api, file, state, save } = modelFixture(t);
+  const request = standaloneRequest(api);
+  state.settings = { model: "global", extra: "keep", efforts: { review: "max" } };
+  save();
+  let revision = state.revision;
+  async function update(data, service_tier, models_by_category) {
+    const saved_efforts = { review: "max" };
+    const result = await request("POST", "/api/save-settings", 200, data);
+    assert.deepEqual(result, { ok: true, selected_model: "global", saved_efforts,
+      efforts: { ...defaultEfforts, ...saved_efforts }, service_tier, models_by_category });
+    const saved = JSON.parse(fs.readFileSync(file));
+    assert.equal(saved.version, 1);
+    assert.equal(saved.revision, ++revision);
+    assert.deepEqual(saved.settings, { ...state.settings, service_tier,
+      ...(Object.keys(models_by_category).length ? { models_by_category } : {}) });
+    for (const route of ["/api/settings", "/api/board"]) {
+      const view = await request("GET", route, 200);
+      assert.equal(view.service_tier, service_tier);
+      assert.deepEqual(view.models_by_category, models_by_category);
+    }
+  }
+  await update({ service_tier: "priority", models_by_category: { review: "  review.1 ", plan: "plan-v2" } },
+    "priority", { review: "review.1", plan: "plan-v2" });
+  await update({ models_by_category: { plan: null, execute: "e", resume: "r" }, reset_models_by_category: false },
+    "priority", { review: "review.1", execute: "e", resume: "r" });
+  await update({ service_tier: "default" }, "default", { review: "review.1", execute: "e", resume: "r" });
+  await update({ reset_models_by_category: true, models_by_category: { debug: "d" } }, "default", { debug: "d" });
+  await update({ models_by_category: { debug: "" } }, "default", {});
+  await update({ models_by_category: { plan: "x" } }, "default", { plan: "x" });
+  await update({ reset_models_by_category: true }, "default", {});
+});
+
 test("saveSettings rejects invalid fields and prototype keys before any disk access or lock", async t => {
   const { api, file, save } = modelFixture(t);
   save();
@@ -681,6 +841,14 @@ test("saveSettings rejects invalid fields and prototype keys before any disk acc
   const read = t.mock.method(fs, "readFileSync");
   for (const data of [
     undefined, null, [], 123, "model", {}, { reset_efforts: false }, { model: "ok", unknown: true },
+    { efforts: {} }, { models_by_category: {} }, { reset_models_by_category: false },
+    { reset_efforts: false, reset_models_by_category: false, efforts: {}, models_by_category: {} },
+    ...[undefined, null, "fast", " priority ", "", 1, true, ["priority"]].map(service_tier => ({ service_tier, model: "ok" })),
+    ...[undefined, null, 1, "true", []].map(reset_models_by_category => ({ reset_models_by_category, model: "ok" })),
+    ...[undefined, null, [], "bad", 1, false, new Date(), Object.create({ debug: "x" }), { review: " " },
+      { lane: "model" }, { debug: "bad/name" }, { plan: "x".repeat(81) }, { review: [] }, { execute: undefined },
+      { resume: false }, { constructor: "ok" }, { prototype: null }, { toString: "" }, { ["__proto__"]: "ok" },
+    ].map(models_by_category => ({ models_by_category, reset_models_by_category: true, service_tier: "priority" })),
     { model: "ok", efforts: { plan: "max", debug: "bad" } }, { reset_efforts: true, efforts: null },
     ...[undefined, null, 1, "true", []].map(reset_efforts => ({ model: "ok", reset_efforts })),
     ...[undefined, null, 123, ["x"], "", "  ", "a/b", "a b", "x".repeat(81)].map(model => ({ model, efforts: {} })),
@@ -709,6 +877,7 @@ test("saveSettings merges updates made by another writer while waiting for the s
   fs.unlinkSync(file + ".lock");
   const saved_efforts = { execute: "low", review: "max" };
   assert.deepEqual(await pending, { ok: true, selected_model: "concurrent", saved_efforts,
+    service_tier: "default", models_by_category: {},
     efforts: { ...defaultEfforts, ...saved_efforts } });
   const saved = JSON.parse(fs.readFileSync(file));
   assert.deepEqual(saved.settings, { ...state.settings, efforts: saved_efforts });
@@ -726,6 +895,7 @@ test("saveSettings initializes a new workbench with the effective model and no s
   const api = createWorkbenchApi({ stateDir });
   const efforts = { debug: "xhigh" };
   assert.deepEqual(await api.saveSettings({ efforts }), { ok: true, selected_model: "from-config",
+    service_tier: "default", models_by_category: {},
     efforts: { ...defaultEfforts, ...efforts }, saved_efforts: efforts });
   const saved = JSON.parse(fs.readFileSync(path.join(stateDir, "workbench-state.json")));
   assert.equal(saved.version, 1);
@@ -780,6 +950,34 @@ test("board selection, liveness, counts, privacy and global ordering", t => {
   const all = api.board({ all: "1" });
   assert.equal(all.runs.length, 60);
   assert.deepEqual(all.runs.slice(0, 3).map(r => r.run_id), ["run-r", "run-s", "64"]);
+});
+
+test("board counts stale runs and aggregates token usage only after filtering and the 60-run cap", async t => {
+  const { api, run, state, save } = fixture(t);
+  const request = standaloneRequest(api);
+  run.tokens = { input: 2, cached: 1, output: 3, total: 5 };
+  state.runs["run-old"] = { run_id: "run-old", conv_id: "a", started_at: 1, status: "running",
+    tokens: { input: 4, output: 1, total: 5 } };
+  for (let i = 0; i < 61; i++) {
+    const id = "run-b" + i;
+    state.runs[id] = { run_id: id, conv_id: "b", started_at: i + 20, status: "running",
+      tokens: { input: 1, cached: 2, output: 2, total: 3 } };
+  }
+  save();
+  const selected = await request("GET", "/api/board", 200);
+  assert.equal(selected.stale_count, 1);
+  assert.deepEqual(selected.summary, { running: 0, done: 1, error: 0, cancelled: 0, total_tokens: 10 });
+  assert.deepEqual(selected.token_stats, { input: 6, cached: 1, output: 4, total: 10, cache_hit_rate: 17 });
+  const all = api.board({ all: "1" });
+  assert.equal(all.stale_count, 60);
+  assert.equal(all.summary.total_tokens, 180);
+  assert.deepEqual(all.token_stats, { input: 60, cached: 120, output: 120, total: 180, cache_hit_rate: 100 });
+  const empty = api.board({ conv: "missing" });
+  assert.equal(empty.stale_count, 0);
+  assert.deepEqual(empty.token_stats, { input: 0, cached: 0, output: 0, total: 0, cache_hit_rate: 0 });
+  run.tokens.cached = -1;
+  save();
+  assert.equal(api.board().token_stats.cache_hit_rate, 0);
 });
 
 test("an explicit unknown conversation never inherits the active chat or workspace runs", t => {
@@ -1192,6 +1390,171 @@ test("images require registration, owner-specific canonical roots, raster magic 
   conv.workspace = "";
   save();
   checkError(api.image({ id: "img-1" }), 403);
+});
+
+test("POST cleanup-runs removes only stale runs in scope and commits a batch once", async t => {
+  const { api, state, file, run, events, save } = fixture(t);
+  const request = standaloneRequest(api);
+  const pathName = "/api/cleanup-runs";
+  t.mock.method(childProcess, "execFileSync", (_, args) =>
+    args[3] === "lstart=" ? "current" : "node /app/run-astra.mjs");
+  Object.assign(run, { status: "running", runner_pid: 345, runner_lstart: "old" });
+  state.runs["run-b"] = { ...run, run_id: "run-b", conv_id: "b" };
+  state.runs["run-missing"] = { run_id: "run-missing", status: "running", conv_id: "a" };
+  state.runs["run-active"] = { ...run, run_id: "run-active", runner_lstart: "current" };
+  state.runs["run-done"] = { ...run, run_id: "run-done", status: "done" };
+  fs.writeFileSync(events, "old");
+  save();
+  await request("GET", pathName, 405);
+  assert.deepEqual(await request("POST", pathName, 200, { scope: "stale", conv_id: "a" }),
+    { ok: true, removed: ["run-r", "run-missing"], count: 2 });
+  const saved = JSON.parse(fs.readFileSync(file));
+  assert.equal(saved.revision, state.revision + 1);
+  assert.deepEqual(Object.keys(saved.runs), ["run-b", "run-active", "run-done"]);
+  assert.deepEqual(saved.conversations, state.conversations);
+  assert.equal(fs.existsSync(path.dirname(events)), false);
+  assert.deepEqual(await api.cleanupRuns({ scope: "stale", conv_id: "*" }),
+    { ok: true, removed: ["run-b"], count: 1 });
+  assert.deepEqual(await api.cleanupRuns({ scope: "stale" }), { ok: true, removed: [], count: 0 });
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file)).runs), ["run-active", "run-done"]);
+});
+
+test("POST cleanup-runs validates the exact JSON shape and refuses an active task", async t => {
+  const { api, run, file, save, events } = streamingFixture(t);
+  const request = standaloneRequest(api);
+  const route = "/api/cleanup-runs";
+  const single = { run_id: run.run_id };
+  const before = fs.readFileSync(file);
+  await request("POST", route + "?conv_id=b", 400, { scope: "stale" });
+  await request("POST", route + "?scope=stale", 400, single);
+  for (const bad of [
+    undefined, null, "stale", [], {}, { scope: "all" }, { scope: "stale", conv_id: 1 },
+    { scope: "stale", extra: true }, { scope: "stale", ...single }, { ...single, conv_id: "a" },
+    { run_id: "run-../outside" }, { run_id: 3 }, { run_id: "other" }, { ...single, ["__proto__"]: null },
+  ]) await request("POST", route, 400, bad);
+  checkError(await api.cleanupRuns(Object.create(single)), 400);
+  await request("POST", route, 404, { run_id: "run-unknown" });
+  assert.deepEqual(await request("POST", route, 409, single), { ok: false, error: "Cannot delete a running task" });
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(fs.existsSync(events), true);
+  for (const status of ["done", "cancelled", "error", "running"]) {
+    Object.assign(run, { status, runner_pid: null });
+    save();
+    assert.deepEqual(await request("POST", route, 200, single), { ok: true, removed: ["run-r"], count: 1 });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)).runs, {});
+    assert.equal(fs.existsSync(path.dirname(events)), false);
+  }
+});
+
+test("cleanup-runs ignores symlinked run roots and never deletes linked files or artifact paths", async t => {
+  const { api, stateDir, workspace, run, events, save } = fixture(t);
+  const dir = path.dirname(events);
+  const runs = path.join(stateDir, "runs");
+  const external = path.join(workspace, "keep");
+  fs.writeFileSync(external, "preserved");
+  run.output_file = external;
+  const cleanup = async () => {
+    save();
+    assert.equal((await api.cleanupRuns({ run_id: run.run_id })).count, 1);
+    assert.equal(fs.readFileSync(external, "utf8"), "preserved");
+  };
+  fs.symlinkSync(workspace, path.join(dir, "nested"), "junction");
+  await cleanup();
+  assert.equal(fs.existsSync(dir), false);
+  fs.symlinkSync(workspace, dir, "junction");
+  await cleanup();
+  assert.ok(fs.lstatSync(dir).isSymbolicLink());
+  fs.renameSync(runs, runs + "-old");
+  fs.mkdirSync(path.join(workspace, run.run_id));
+  fs.symlinkSync(workspace, runs, "junction");
+  await cleanup();
+  assert.ok(fs.statSync(path.join(workspace, run.run_id)).isDirectory());
+});
+
+test("cleanup-runs preserves artifacts when the state commit loses its lock", async t => {
+  const { api, file, run, events, save } = fixture(t);
+  Object.assign(run, { status: "running", runner_pid: 345 });
+  fs.writeFileSync(events, "untouched");
+  save();
+  const before = fs.readFileSync(file);
+  t.mock.method(childProcess, "execFileSync", () => {
+    fs.writeFileSync(file + ".lock", JSON.stringify({ token: "replacement" }));
+    return "";
+  });
+  checkError(await api.cleanupRuns({ scope: "stale" }), 409);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(fs.readFileSync(events, "utf8"), "untouched");
+});
+
+test("POST stop-all signals only fully verified tasks in scope and commits their cancellations together", async t => {
+  const { api, file, run, state, save } = fixture(t);
+  const request = standaloneRequest(api);
+  const route = "/api/stop-all";
+  const lock = file + ".lock";
+  const signals = [];
+  const checked = [];
+  t.mock.method(childProcess, "execFileSync", (_, args) => {
+    const pid = Number(args[1]);
+    checked.push(pid);
+    if (args[3] === "lstart=") return "current";
+    if (pid === 444) return "/bin/bash";
+    if (pid === 445) throw new Error("gone");
+    return pid === 101 ? "node /app/run-astra.mjs" : "/bin/codex exec";
+  });
+  t.mock.method(process, "kill", (pid, signal) => {
+    signals.push([pid, signal, fs.existsSync(lock)]);
+    if (pid === 446) throw new Error("exited");
+  });
+  Object.assign(run, { status: "running", runner_pid: 101, runner_lstart: "current",
+    child_pid: 102, child_lstart: "current" });
+  function add(id, fields = {}) {
+    state.runs[id] = { run_id: id, conv_id: "a", status: "running", ...fields };
+  }
+  add("run-stale");
+  add("run-mixed", { runner_pid: 103, child_pid: 444 });
+  add("run-reused", { child_pid: 104, child_lstart: "previous" });
+  add("run-gone", { child_pid: 445 });
+  add("run-exited", { child_pid: 446 });
+  add("run-done", { status: "done", child_pid: 105 });
+  add("run-second", { child_pid: 106 });
+  add("run-b", { conv_id: "b", child_pid: 107 });
+  save();
+  await request("GET", route, 405);
+  await request("POST", route + "?conv_id=b", 400);
+  for (const data of [null, [], "a", { conv_id: false }, { conv_id: null }, { run_id: "run-r" },
+    { scope: "all" }, { ["__proto__"]: {} }]) await request("POST", route, 400, data);
+  assert.deepEqual(signals, []);
+  assert.deepEqual(await request("POST", route, 200, { conv_id: "a" }),
+    { ok: true, stopped: ["run-r", "run-second"], count: 2 });
+  assert.deepEqual(signals, [101, 102, 446, 106].map(pid => [pid, "SIGTERM", true]));
+  assert.ok(!checked.includes(105) && !checked.includes(107));
+  const saved = JSON.parse(fs.readFileSync(file));
+  assert.equal(saved.revision, state.revision + 1);
+  assert.equal(saved.conversations.a.updated_at, saved.updated_at);
+  for (const [id, original] of Object.entries(state.runs)) {
+    const expected = ["run-r", "run-second"].includes(id) ? { ...original, status: "cancelled",
+      cancel_requested: true, finished_at: saved.updated_at, updated_at: saved.updated_at } : original;
+    assert.deepEqual(saved.runs[id], expected);
+  }
+  assert.deepEqual(await request("POST", route, 200), { ok: true, stopped: ["run-b"], count: 1 });
+  assert.deepEqual(signals.at(-1), [107, "SIGTERM", true]);
+  assert.deepEqual(await api.stopAll({ conv_id: "*" }), { ok: true, stopped: [], count: 0 });
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test("stop-all rechecks lock ownership after verifying each run before any signal", async t => {
+  const { api, file, run, save } = fixture(t);
+  Object.assign(run, { status: "running", runner_pid: 345 });
+  save();
+  const before = fs.readFileSync(file);
+  const kill = t.mock.method(process, "kill", () => {});
+  t.mock.method(childProcess, "execFileSync", () => {
+    fs.writeFileSync(file + ".lock", JSON.stringify({ token: "replacement" }));
+    return "node /app/run-astra.mjs";
+  });
+  checkError(await api.stopAll(), 409);
+  assert.equal(kill.mock.callCount(), 0);
+  assert.deepEqual(fs.readFileSync(file), before);
 });
 
 test("stop verifies each PID, never signals an unrelated process and publishes one atomic update", async t => {

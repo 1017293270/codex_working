@@ -42,6 +42,8 @@ const modelCache = new Map();
 const EFFORT_CATEGORIES = ["execute", "review", "plan", "resume", "debug"];
 const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max", "ultra"];
 const DEFAULT_EFFORTS = Object.fromEntries(EFFORT_CATEGORIES.map(key => [key, "high"]));
+const SERVICE_TIERS = ["default", "priority"];
+const validModel = model => typeof model === "string" && /^[a-zA-Z0-9._-]{1,80}$/.test(model.trim());
 
 function effortSettings(state) {
   const saved_efforts = {};
@@ -50,6 +52,16 @@ function effortSettings(state) {
     if (EFFORT_LEVELS.includes(value)) saved_efforts[key] = value;
   }
   return { efforts: { ...DEFAULT_EFFORTS, ...saved_efforts }, saved_efforts };
+}
+
+function modelSettings(state) {
+  const tier = state.settings?.service_tier;
+  const models_by_category = {};
+  for (const key of EFFORT_CATEGORIES) {
+    const value = state.settings?.models_by_category?.[key];
+    if (validModel(value) && value === value.trim()) models_by_category[key] = value;
+  }
+  return { service_tier: SERVICE_TIERS.includes(tier) ? tier : "default", models_by_category };
 }
 
 function modelCatalog() {
@@ -89,7 +101,7 @@ function getModels(state) {
 }
 
 function getSettings(state) {
-  return { ...getModels(state), ...effortSettings(state),
+  return { ...getModels(state), ...effortSettings(state), ...modelSettings(state), default_service_tier: "default",
     default_efforts: { ...DEFAULT_EFFORTS }, effort_levels: [...EFFORT_LEVELS] };
 }
 
@@ -401,20 +413,30 @@ function board(state, params, stateDir) {
   }
   runs.sort((a, b) => (b.status === "running") - (a.status === "running") || b.started_at - a.started_at);
   if (all && runs.length > 60) runs.length = 60;
+  let stale_count = 0;
+  const token_stats = { input: 0, cached: 0, output: 0, total: 0 };
+  const fields = Object.keys(token_stats);
   for (const run of runs) {
-    if (!stale.has(run) && Object.hasOwn(summary, run.status)) summary[run.status]++;
-    summary.total_tokens += run.tokens?.total || 0;
+    if (stale.has(run)) stale_count++;
+    else if (Object.hasOwn(summary, run.status)) summary[run.status]++;
+    for (const key of fields) {
+      const value = run.tokens?.[key];
+      if (Number.isFinite(value)) token_stats[key] += value;
+    }
   }
+  summary.total_tokens = token_stats.total;
+  const { input, cached } = token_stats;
+  token_stats.cache_hit_rate = input > 0 ? Math.min(100, Math.max(0, Math.round((cached / input) * 100))) : 0;
   return {
     ok: true, version: 1, now: now(), selected_conv_id: selected?.conv_id || "",
-    selected_model: state.settings?.model || "", efforts: effortSettings(state).efforts,
+    selected_model: state.settings?.model || "", efforts: effortSettings(state).efforts, ...modelSettings(state),
     conversations: conversations.map(c => ({ ...pick(c, convFields), ...counts.get(c.conv_id) })),
     conversation: selected ? { ...pick(selected, convFields), arbitration: arbitration(selected),
       images: list(selected.images).filter(img => imageId(img.id)).map(img => pick(img, "id label added_at")) } : null,
     runs: runs.map(run => {
       const safe = safeArtifacts(stateDir, run);
       return publicRun(safe, parseReport(safe), stale.has(run));
-    }), summary,
+    }), summary, stale_count, token_stats,
   };
 }
 
@@ -760,8 +782,6 @@ async function updateState(file, change) {
   }
 }
 
-const validModel = model => typeof model === "string" && /^[a-zA-Z0-9._-]{1,80}$/.test(model.trim());
-
 function setModel(file, { model }) {
   if (!validModel(model)) return failure(400, "Invalid model");
   const selected_model = model.trim();
@@ -776,63 +796,135 @@ function plainObject(value) {
     [Object.prototype, null].includes(Object.getPrototypeOf(value));
 }
 
+function categoryEntries(data, field, valid) {
+  if (!Object.hasOwn(data, field)) return [];
+  if (!plainObject(data[field])) return null;
+  const entries = Object.entries(data[field]);
+  for (const [key, value] of entries) {
+    if (!EFFORT_CATEGORIES.includes(key) || (value !== null && value !== "" && !valid(value))) return null;
+  }
+  return entries;
+}
+
+function saveCategories(settings, field, saved, entries) {
+  for (const [key, value] of entries) {
+    if (value === null || value === "") delete saved[key];
+    else saved[key] = value.trim();
+  }
+  if (Object.keys(saved).length) settings[field] = saved;
+  else delete settings[field];
+}
+
 function saveSettings(file, data) {
-  if (!plainObject(data) || Object.keys(data).some(key => !["model", "efforts", "reset_efforts"].includes(key))) {
+  const allowed = ["model", "efforts", "reset_efforts", "service_tier", "models_by_category", "reset_models_by_category"];
+  if (!plainObject(data) || Object.keys(data).some(key => !allowed.includes(key))) {
     return failure(400, "Invalid settings");
   }
   const hasModel = Object.hasOwn(data, "model");
-  const hasEfforts = Object.hasOwn(data, "efforts");
-  const { model, efforts, reset_efforts } = data;
+  const hasTier = Object.hasOwn(data, "service_tier");
+  const { model, service_tier, reset_efforts, reset_models_by_category } = data;
   if (hasModel && !validModel(model)) return failure(400, "Invalid model");
-  if (Object.hasOwn(data, "reset_efforts") && typeof reset_efforts !== "boolean") {
-    return failure(400, "Invalid reset_efforts");
+  if (hasTier && !SERVICE_TIERS.includes(service_tier)) return failure(400, "Invalid service_tier");
+  for (const key of ["reset_efforts", "reset_models_by_category"]) {
+    if (Object.hasOwn(data, key) && typeof data[key] !== "boolean") return failure(400, "Invalid " + key);
   }
-  if (!hasModel && !hasEfforts && !reset_efforts) return failure(400, "Missing settings");
-  if (hasEfforts && !plainObject(efforts)) return failure(400, "Invalid efforts");
-  const entries = hasEfforts ? Object.entries(efforts) : [];
-  for (const [key, value] of entries) {
-    if (!EFFORT_CATEGORIES.includes(key) || (value !== null && value !== "" && !EFFORT_LEVELS.includes(value))) {
-      return failure(400, "Invalid effort");
-    }
+  const efforts = categoryEntries(data, "efforts", value => EFFORT_LEVELS.includes(value));
+  const models = categoryEntries(data, "models_by_category", validModel);
+  if (!efforts) return failure(400, "Invalid efforts");
+  if (!models) return failure(400, "Invalid models_by_category");
+  if (!hasModel && !hasTier && !reset_efforts && !reset_models_by_category && !efforts.length && !models.length) {
+    return failure(400, "Missing settings");
   }
   return updateState(file, state => {
     const settings = state.settings ??= {};
     if (hasModel) settings.model = model.trim();
-    if (reset_efforts || hasEfforts) {
-      const saved = reset_efforts ? {} : { ...settings.efforts };
-      for (const [key, value] of entries) {
-        if (value === null || value === "") delete saved[key];
-        else saved[key] = value;
-      }
-      if (Object.keys(saved).length) settings.efforts = saved;
-      else delete settings.efforts;
+    if (hasTier) settings.service_tier = service_tier;
+    if (reset_efforts || efforts.length) {
+      saveCategories(settings, "efforts", reset_efforts ? {} : { ...settings.efforts }, efforts);
     }
-    return { ok: true, selected_model: getModels(state).selected_model, ...effortSettings(state) };
+    if (reset_models_by_category || models.length) {
+      const saved = reset_models_by_category ? {} : modelSettings(state).models_by_category;
+      saveCategories(settings, "models_by_category", saved, models);
+    }
+    return { ok: true, selected_model: getModels(state).selected_model, ...effortSettings(state), ...modelSettings(state) };
   });
 }
 
+function validRunFilter(data, allowed) {
+  return plainObject(data) && Object.keys(data).every(key => allowed.includes(key)) &&
+    (!Object.hasOwn(data, "conv_id") || typeof data.conv_id === "string");
+}
+
+async function cleanupRuns(file, data) {
+  const single = validRunFilter(data, ["run_id"]) && validRunId(data.run_id);
+  const stale = validRunFilter(data, ["scope", "conv_id"]) && data.scope === "stale";
+  if (!single && !stale) return failure(400, "Invalid cleanup request");
+  const { run_id, conv_id } = data;
+  const result = await updateState(file, state => {
+    if (state.version !== 1) return failure(409, "Unsupported state version");
+    const removed = [];
+    if (single) {
+      const run = lookup(state.runs, run_id);
+      if (!run) return failure(404, "Run not found");
+      if (run.status === "running" && !isStale(run)) return failure(409, "Cannot delete a running task");
+      removed.push(run_id);
+    } else {
+      for (const [id, run] of Object.entries(state.runs)) {
+        if (conv_id && conv_id !== "*" && run.conv_id !== conv_id) continue;
+        if (isStale(run)) removed.push(id);
+      }
+    }
+    for (const id of removed) delete state.runs[id];
+    return { ok: true, removed, count: removed.length };
+  });
+  if (!result.ok) return result;
+  // Only committed run keys determine what to remove, never stored artifact paths.
+  for (const id of result.removed) {
+    const dir = canonicalRunDir(path.dirname(file), id);
+    if (dir && fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return result;
+}
+
+function stopRun(state, run_id, ownsLock) {
+  const run = lookup(state.runs, run_id);
+  if (!run) return failure(404, "Run not found");
+  if (state.version !== 1 || run.status !== "running") return failure(409, "Run is not running");
+  const targets = runProcesses(run);
+  if (!targets.length || !targets.every(isRunProcessAlive) || !ownsLock()) {
+    return failure(409, "Could not verify process ownership");
+  }
+  let stopped = false;
+  for (const pid of new Set(targets.map(proc => proc.pid))) {
+    try { process.kill(pid, "SIGTERM"); stopped = true; }
+    catch { /* The runner may already have terminated its child. */ }
+  }
+  if (!stopped) return failure(409, "Could not stop process");
+  const conv = lookup(state.conversations, run.conv_id);
+  if (conv) conv.updated_at = state.updated_at;
+  Object.assign(run, { cancel_requested: true, status: "cancelled",
+    finished_at: state.updated_at, updated_at: state.updated_at });
+  return { ok: true, run_id, status: "cancelled" };
+}
+
 async function stop(file, { run_id }) {
-  const missing = failure(404, "Run not found");
-  if (!lookup(readState(file).runs, run_id)) return missing;
+  if (!lookup(readState(file).runs, run_id)) return failure(404, "Run not found");
+  return updateState(file, (state, ownsLock) => stopRun(state, run_id, ownsLock));
+}
+
+function stopAll(file, data = {}) {
+  if (!validRunFilter(data, ["conv_id"])) return failure(400, "Invalid stop request");
+  const { conv_id } = data;
   return updateState(file, (state, ownsLock) => {
-    const run = lookup(state.runs, run_id);
-    if (!run) return missing;
-    if (state.version !== 1 || run.status !== "running") return failure(409, "Run is not running");
-    const targets = runProcesses(run);
-    if (!targets.length || !targets.every(isRunProcessAlive) || !ownsLock()) {
-      return failure(409, "Could not verify process ownership");
+    if (state.version !== 1) return failure(409, "Unsupported state version");
+    const stopped = [];
+    for (const [id, run] of Object.entries(state.runs)) {
+      if (run.status !== "running" || (conv_id !== undefined && conv_id !== "*" && run.conv_id !== conv_id)) continue;
+      if (stopRun(state, id, ownsLock).ok) stopped.push(id);
     }
-    let stopped = false;
-    for (const pid of new Set(targets.map(proc => proc.pid))) {
-      try { process.kill(pid, "SIGTERM"); stopped = true; }
-      catch { /* The runner may already have terminated its child. */ }
-    }
-    if (!stopped) return failure(409, "Could not stop process");
-    const conv = lookup(state.conversations, run.conv_id);
-    if (conv) conv.updated_at = state.updated_at;
-    Object.assign(run, { cancel_requested: true, status: "cancelled",
-      finished_at: state.updated_at, updated_at: state.updated_at });
-    return { ok: true, run_id, status: "cancelled" };
+    return { ok: true, stopped, count: stopped.length };
   });
 }
 
@@ -880,26 +972,30 @@ function updateSource({ repository = DEFAULT_REPOSITORY }) {
   return { slug, repository: "https://github.com/" + slug, branch };
 }
 
-async function remoteVersion({ slug, branch }, fetchImpl) {
+async function fetchRemoteManifest({ slug, branch }, { fetchImpl, curlFallback }) {
+  const rawUrl = `https://raw.githubusercontent.com/${slug}/${branch}/plugin.json`;
   async function read(url, headers) {
     const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout?.(6000), redirect: "error" });
     if (!response.ok) {
       await response.body?.cancel?.();
       throw new Error("Download failed");
     }
-    const { version } = await response.json();
-    if (typeof version !== "string") throw new Error("Invalid plugin version");
-    return version;
+    const manifest = await response.json();
+    if (typeof manifest?.version !== "string") throw new Error("Invalid plugin version");
+    return manifest;
   }
+  try { return await read(rawUrl); }
+  catch { /* Try the GitHub API before using the system proxy. */ }
   try {
-    return await read(`https://raw.githubusercontent.com/${slug}/${branch}/plugin.json`);
-  } catch {
-    return read(`https://api.github.com/repos/${slug}/contents/plugin.json?ref=${encodeURIComponent(branch)}`,
+    return await read(`https://api.github.com/repos/${slug}/contents/plugin.json?ref=${encodeURIComponent(branch)}`,
       { Accept: "application/vnd.github.raw+json", "User-Agent": "astra-architect-workbench" });
+  } catch (err) {
+    if (!curlFallback) throw err;
+    return JSON.parse(await curlFallback(["-fsSL", "--max-time", "6", rawUrl]));
   }
 }
 
-async function updateCheck(pluginRoot, fetchImpl, force) {
+async function updateCheck(pluginRoot, network, force) {
   const root = real(pluginRoot);
   let current_version = "", repository = DEFAULT_REPOSITORY;
   try {
@@ -915,14 +1011,19 @@ async function updateCheck(pluginRoot, fetchImpl, force) {
         cached.result.repository === repository && cached.result.current_version === current_version) {
       return { ...cached.result, updating: updating.has(root) };
     }
-    const latest_version = await remoteVersion(source, fetchImpl);
+    const { version: latest_version, changelog: notes } = await fetchRemoteManifest(source, network);
     const has_update = compareSemver(latest_version, current_version) > 0;
-    const result = { ok: true, current_version, latest_version, has_update, check_failed: false,
+    const changelog = [];
+    for (const note of list(notes)) {
+      if (typeof note === "string" && note.trim()) changelog.push(note.trim().slice(0, 160));
+      if (changelog.length === 6) break;
+    }
+    const result = { ok: true, current_version, latest_version, has_update, changelog, check_failed: false,
       error: "", checked_at: now(), repository };
     cache.set(source.branch, { result, expires: Date.now() + 600_000 });
     return { ...result, updating: updating.has(root) };
   } catch {
-    return { ok: true, current_version, latest_version: "", has_update: false, check_failed: true,
+    return { ok: true, current_version, latest_version: "", has_update: false, changelog: [], check_failed: true,
       error: "检查更新失败，请检查网络连接", updating: updating.has(root), checked_at: now(), repository };
   }
 }
@@ -936,18 +1037,25 @@ const PLUGIN_CODE = ["scripts/run-astra.mjs", "sidecars/architect-workbench/serv
   "sidecars/architect-workbench/index.html"];
 const ARCHIVE_LIMIT = 25 * 1024 * 1024;
 
-async function downloadArchive(url, file, fetchImpl) {
+// A rejected redirect or size must not be retried through a different downloader.
+class InvalidArchive extends Error {}
+
+async function fetchArchive(url, file, fetchImpl) {
   const options = { signal: AbortSignal.timeout?.(25_000), redirect: "manual" };
   let response = await fetchImpl(url, options);
   // GitHub serves repository archives through a separate download host.
-  if (response.status >= 300 && response.status < 400) {
+  const redirect = res => res.status >= 300 && res.status < 400;
+  if (redirect(response)) {
     await response.body?.cancel?.();
-    const next = new URL(response.headers.get("location"));
-    if (next.origin !== "https://codeload.github.com") throw new Error("Invalid archive redirect");
+    const location = response.headers.get("location");
+    const next = URL.canParse(location) ? new URL(location) : null;
+    if (next?.origin !== "https://codeload.github.com") throw new InvalidArchive("Invalid archive redirect");
     response = await fetchImpl(next.href, options);
   }
-  if (!response.ok || Number(response.headers?.get?.("content-length")) > ARCHIVE_LIMIT) {
+  const tooLarge = Number(response.headers?.get?.("content-length")) > ARCHIVE_LIMIT;
+  if (!response.ok || tooLarge) {
     await response.body?.cancel?.();
+    if (tooLarge || redirect(response)) throw new InvalidArchive("Invalid archive response");
     throw new Error("Archive download failed");
   }
   async function* chunks() {
@@ -955,39 +1063,51 @@ async function downloadArchive(url, file, fetchImpl) {
     const body = response.body ?? [new Uint8Array(await response.arrayBuffer())];
     for await (const chunk of body) {
       size += chunk.byteLength;
-      if (size > ARCHIVE_LIMIT) throw new Error("Archive too large");
+      if (size > ARCHIVE_LIMIT) throw new InvalidArchive("Archive too large");
       yield chunk;
     }
   }
   await fs.promises.writeFile(file, chunks());
 }
 
-function updateCommand(command, args, env) {
+async function downloadArchive(url, file, { fetchImpl, curlFallback }) {
+  try {
+    await fetchArchive(url, file, fetchImpl);
+  } catch (err) {
+    if (!curlFallback || err instanceof InvalidArchive) throw err;
+    await curlFallback(["-fsSL", "--max-time", "25", "--max-filesize", String(ARCHIVE_LIMIT), "-o", file, url]);
+    const archive = fs.lstatSync(file);
+    if (!archive.isFile() || archive.size > ARCHIVE_LIMIT) throw new Error("Invalid archive");
+  }
+}
+
+function execFileAsync(command, args, env) {
   return new Promise((resolve, reject) => {
     childProcess.execFile(command, args, { timeout: 30_000, windowsHide: true, env: { ...process.env, ...env } },
-      err => err ? reject(err) : resolve());
+      (err, stdout) => err ? reject(err) : resolve(stdout));
   });
 }
 
-async function extractUpdate(temp, { repository, branch, fetchImpl }) {
+async function extractUpdate(temp, options) {
+  const { repository, branch } = options;
   const windows = process.platform === "win32";
   const extension = windows ? ".zip" : ".tar.gz";
   const archive = path.join(temp, "archive" + extension);
   const source = path.join(temp, "source");
   try {
-    await downloadArchive(repository + "/archive/refs/heads/" + branch + extension, archive, fetchImpl);
+    await downloadArchive(repository + "/archive/refs/heads/" + branch + extension, archive, options);
     fs.mkdirSync(source);
     if (windows) {
-      await updateCommand("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+      await execFileAsync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
         "Expand-Archive -LiteralPath $env:ASTRA_ARCHIVE -DestinationPath $env:ASTRA_EXTRACT -ErrorAction Stop"],
         { ASTRA_ARCHIVE: archive, ASTRA_EXTRACT: source });
     } else {
-      await updateCommand("tar", ["-xzf", archive, "-C", source, "--strip-components=1"]);
+      await execFileAsync("tar", ["-xzf", archive, "-C", source, "--strip-components=1"]);
     }
   } catch {
     // A partial extraction must never be mixed with a successful clone.
     const clone = path.join(temp, "clone");
-    await updateCommand("git", ["clone", "--depth", "1", "--branch", branch, "--", repository + ".git", clone],
+    await execFileAsync("git", ["clone", "--depth", "1", "--branch", branch, "--", repository + ".git", clone],
       { GIT_TERMINAL_PROMPT: "0" });
     return clone;
   }
@@ -1091,7 +1211,7 @@ async function installFromRemote(options) {
   }
 }
 
-async function updatePlugin(pluginRoot, fetchImpl, applyUpdate, onUpdated) {
+async function updatePlugin(pluginRoot, network, applyUpdate, onUpdated) {
   const root = real(pluginRoot);
   if (updating.has(root)) return failure(409, "正在更新中，请稍候");
   if (!root || root === path.parse(root).root || !path.relative(real(homedir()) || homedir(), root)) {
@@ -1100,7 +1220,7 @@ async function updatePlugin(pluginRoot, fetchImpl, applyUpdate, onUpdated) {
   updating.add(root);
   try {
     const local = pluginManifest(root);
-    const result = await applyUpdate({ pluginRoot: root, fetchImpl, ...updateSource(local) });
+    const result = await applyUpdate({ pluginRoot: root, ...network, ...updateSource(local) });
     const version = typeof result === "string" ? result : result?.version ?? pluginManifest(root).version;
     updateCache.delete(root);
     onUpdated?.();
@@ -1119,18 +1239,20 @@ export function createWorkbenchApi({
   stateDir = process.env.ASTRA_STATE_DIR || path.resolve(here, "../../state"),
   htmlPath = path.join(here, "index.html"),
   pluginRoot = path.resolve(here, "../.."),
-  fetchImpl = globalThis.fetch,
+  fetchImpl, curlFallback = args => execFileAsync("curl", args),
   applyUpdate = installFromRemote, onUpdated,
 } = {}) {
   const file = path.join(stateDir, "workbench-state.json");
+  const network = { fetchImpl: fetchImpl === undefined ? globalThis.fetch : fetchImpl };
+  if (fetchImpl === undefined && process.platform !== "win32") network.curlFallback = curlFallback;
   return {
     readHtml() {
       try { return fs.readFileSync(htmlPath, "utf8"); }
       catch { return "<!doctype html><meta charset=utf-8><title>Astra</title><p>工作台加载中…</p>"; }
     },
     healthz: () => ({ ok: true, version: "1.0.0", service: "astra-architect-workbench" }),
-    updateCheck: data => updateCheck(pluginRoot, fetchImpl, data?.force),
-    update: () => updatePlugin(pluginRoot, fetchImpl, applyUpdate, onUpdated),
+    updateCheck: data => updateCheck(pluginRoot, network, data?.force),
+    update: () => updatePlugin(pluginRoot, network, applyUpdate, onUpdated),
     models: () => getModels(readState(file)),
     model: (data = {}) => setModel(file, data),
     settings: () => getSettings(readState(file)),
@@ -1140,18 +1262,20 @@ export function createWorkbenchApi({
     compare: (data = {}) => compare(readState(file), data, stateDir),
     diff: (data = {}) => gitDiff(readState(file), data),
     image: (data = {}) => serveImage(readState(file), data, stateDir),
+    cleanupRuns: data => cleanupRuns(file, data),
     stop: (data = {}) => stop(file, data),
+    stopAll: data => stopAll(file, data),
   };
 }
 
 function routes(api) {
   const handlers = new Map();
   const names = ["healthz", "models", "model", "settings", "saveSettings", "board", "run", "compare", "diff", "image", "stop",
-    "updateCheck", "update"];
+    "stopAll", "cleanupRuns", "updateCheck", "update"];
   for (const name of names) {
     const slug = name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
     const pathname = name === "healthz" ? "/healthz" : "/api/" + slug;
-    const method = ["stop", "model", "saveSettings", "update"].includes(name) ? "POST" : "GET";
+    const method = ["stop", "stopAll", "cleanupRuns", "model", "saveSettings", "update"].includes(name) ? "POST" : "GET";
     const handler = async data => {
       try { return await api[name](data); }
       catch { return failure(500, "Workbench request failed"); }
@@ -1190,9 +1314,12 @@ export function createStandaloneHandler(api) {
         body += chunk;
         if (body.length > 65536) return send(failure(413, "Request too large"));
       }
-      const payload = body ? JSON.parse(body) : null;
-      // Validate the original settings object, including its type and any prototype keys.
-      const data = url.pathname === "/api/save-settings" ? payload : { ...Object.fromEntries(url.searchParams), ...payload };
+      const payload = body ? JSON.parse(body) : undefined;
+      // Preserve the original JSON type and keys for strict body validation.
+      const batch = ["/api/cleanup-runs", "/api/stop-all"].includes(url.pathname);
+      if (batch && url.search) return send(failure(400, "Pass run filters in the JSON body"));
+      const strict = batch || url.pathname === "/api/save-settings";
+      const data = strict ? payload : { ...Object.fromEntries(url.searchParams), ...payload };
       send(await route.handler(data));
     } catch {
       send(failure(400, "Bad request"));

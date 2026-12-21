@@ -26,6 +26,7 @@ const roles = ['plan', 'plan-minimal', 'plan-defensive', 'execute', 'lane', 'int
 const EFFORT_CATEGORIES = ['execute', 'review', 'plan', 'resume', 'debug'];
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const DEFAULT_EFFORTS = Object.fromEntries(EFFORT_CATEGORIES.map(key => [key, 'high']));
+const validModel = model => typeof model === 'string' && /^[a-zA-Z0-9._-]{1,80}$/.test(model);
 const enums = {
   role: roles, tier: ['T1', 'T2', 'T3'], phase: ['plan', 'visual', 'execute', 'validate', 'arbitrate'],
   category: EFFORT_CATEGORIES, effort: EFFORT_LEVELS, 'service-tier': ['default', 'priority'],
@@ -41,14 +42,15 @@ function parse([mode, ...args]) {
   const run = modes.includes(mode);
   const flags = {
     execute: 'worktree', review: 'adversarial base', resume: 'session', fork: 'session',
-    'set-model': 'model', 'set-effort': 'category effort reset',
+    'set-model': 'model category reset', 'set-effort': 'category effort reset', 'set-service-tier': 'service-tier',
     'set-phase': 'workspace title tier phase', 'add-image': 'workspace path label',
     'add-note': 'workspace status summary', 'cleanup-worktree': 'delete-branch force', doctor: '',
   };
   check(Object.hasOwn(flags, mode), 'Usage: run-astra.mjs <' + Object.keys(flags).join('|') + '> ...');
   const allowed = flags[mode].split(' ');
   if (run) allowed.push(...'prompt output role label phase tier model effort service-tier image no-isolate verbose'.split(' '));
-  if (!['doctor', 'cleanup-worktree', 'set-model', 'set-effort'].includes(mode)) allowed.push('conv-id');
+  const setting = ['set-model', 'set-effort', 'set-service-tier'].includes(mode);
+  if (!setting && !['doctor', 'cleanup-worktree'].includes(mode)) allowed.push('conv-id');
   const opts = { mode, files: [], image: [] };
   while (args.length) {
     const arg = args.shift();
@@ -58,7 +60,7 @@ function parse([mode, ...args]) {
     }
     const key = arg.slice(2);
     check(key && allowed.includes(key), 'Unsupported option for ' + mode + ': ' + arg);
-    if (mode === 'set-effort') check(!Object.hasOwn(opts, key), 'Duplicate option: ' + arg);
+    if (setting && key !== 'model') check(!Object.hasOwn(opts, key), 'Duplicate option: ' + arg);
     const value = switches.has(key) || args.shift();
     check(value === true || (value?.trim() && !value.startsWith('--')), 'Missing value for ' + arg);
     if (Object.hasOwn(enums, key)) check(enums[key].includes(value), 'Invalid ' + arg + ': ' + value);
@@ -69,7 +71,11 @@ function parse([mode, ...args]) {
   }
   if (allowed.includes('conv-id')) check(/^conv-[\w.-]+$/.test(opts['conv-id']), 'Expected --conv-id conv-...');
   if (allowed.includes('session')) check(opts.session && !opts.session.startsWith('-'), 'Expected --session <id>');
-  if (mode === 'set-model') check(/^[a-zA-Z0-9._-]{1,80}$/.test(opts.model ?? ''), 'Invalid or missing --model slug');
+  if (mode === 'set-model') {
+    if (opts.reset) check(opts.category && !opts.model, '--reset requires --category without --model');
+    else check(validModel(opts.model), 'Invalid or missing --model slug');
+  }
+  if (mode === 'set-service-tier') check(opts['service-tier'], 'Expected --service-tier <default|priority>');
   if (mode === 'set-effort') check(opts.reset ? !opts.category && !opts.effort : opts.category && opts.effort,
     'Expected --category <category> --effort <level> or --reset');
   if (mode === 'add-image') check(opts.path, 'Expected --path');
@@ -212,10 +218,28 @@ function metadata(opts) {
   const workspace = opts.workspace && directory(opts.workspace);
   const file = opts.path && imagePath(opts.path);
   const result = update(state => {
+    if (opts.mode === 'set-service-tier') {
+      const settings = state.settings ??= {};
+      settings.service_tier = opts['service-tier'];
+      return { ok: true, service_tier: settings.service_tier };
+    }
     if (opts.mode === 'set-model') {
-      state.settings ??= {};
-      state.settings.model = opts.model;
-      return { ok: true, model: opts.model };
+      const { model, category, reset } = opts;
+      const settings = state.settings ??= {};
+      if (!category) {
+        settings.model = model;
+        return { ok: true, model };
+      }
+      const models_by_category = {};
+      for (const key of EFFORT_CATEGORIES) {
+        const value = validCategoryModel(settings, key);
+        if (value) models_by_category[key] = value;
+      }
+      if (reset) delete models_by_category[category];
+      else models_by_category[category] = model;
+      if (Object.keys(models_by_category).length) settings.models_by_category = models_by_category;
+      else delete settings.models_by_category;
+      return { ok: true, category, ...(reset ? { reset } : { model }), models_by_category };
     }
     if (opts.mode === 'set-effort') {
       const { category, effort, reset } = opts;
@@ -366,6 +390,11 @@ function effortCategory(role, mode) {
   return mode === 'resume' || mode === 'fork' ? 'resume' : 'execute';
 }
 
+function validCategoryModel(settings, category) {
+  const model = settings?.models_by_category?.[category];
+  return validModel(model) ? model : undefined;
+}
+
 function inheritedEffort(settings, category, model) {
   const effort = settings?.efforts?.[category];
   if (!EFFORT_LEVELS.includes(effort)) return DEFAULT_EFFORTS[category];
@@ -397,12 +426,15 @@ function startRun(opts, workspace, images, spec) {
   }
   return update(state => {
     const c = conversation(state, opts, workspace, phase);
-    const model = opts.model || state.settings?.model || 'gpt-6.3-astra';
+    const category = effortCategory(role, opts.mode);
+    const model = opts.model || validCategoryModel(state.settings, category) || state.settings?.model || 'gpt-6.3-astra';
+    const tier = state.settings?.service_tier;
+    const service_tier = opts['service-tier'] || (enums['service-tier'].includes(tier) ? tier : 'default');
     const run = {
       run_id: id, conv_id: c.conv_id, workspace, project_name: c.project_name, role,
       label: opts.label || role, mode: opts.mode, phase: c.phase, task_tier: c.task_tier,
-      model, effort: opts.effort ?? inheritedEffort(state.settings, effortCategory(role, opts.mode), model),
-      service_tier: opts['service-tier'] || 'default', adversarial: !!opts.adversarial,
+      model, effort: opts.effort ?? inheritedEffort(state.settings, category, model),
+      service_tier, adversarial: !!opts.adversarial,
       worktree: !!opts.worktree, worktree_path: null, status: 'running', started_at: now(),
       finished_at: null, duration_s: null, exit_code: null, runner_pid: process.pid, child_pid: null,
       runner_lstart: runnerStart, child_lstart: '',
@@ -422,7 +454,9 @@ function saveRun(run) {
   update(state => {
     run.updated_at = now();
     const persisted = state.runs[run.run_id];
-    if (persisted?.status === 'cancelled' || persisted?.cancel_requested === true) {
+    // Cleanup may have removed a cancelled run while the child was exiting.
+    if (!persisted) return;
+    if (persisted.status === 'cancelled' || persisted.cancel_requested === true) {
       run.status = 'cancelled';
       run.finished_at = persisted.finished_at ?? run.updated_at;
       run.duration_s = run.finished_at - run.started_at;
