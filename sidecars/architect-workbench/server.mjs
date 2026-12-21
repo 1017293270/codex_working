@@ -2,7 +2,7 @@ import childProcess from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { createServer } from "node:http";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -39,6 +39,18 @@ function readState(file) {
 
 const fallbackModel = "gpt-6.3-astra";
 const modelCache = new Map();
+const EFFORT_CATEGORIES = ["execute", "review", "plan", "resume", "debug"];
+const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max", "ultra"];
+const DEFAULT_EFFORTS = Object.fromEntries(EFFORT_CATEGORIES.map(key => [key, "high"]));
+
+function effortSettings(state) {
+  const saved_efforts = {};
+  for (const key of EFFORT_CATEGORIES) {
+    const value = state.settings?.efforts?.[key];
+    if (EFFORT_LEVELS.includes(value)) saved_efforts[key] = value;
+  }
+  return { efforts: { ...DEFAULT_EFFORTS, ...saved_efforts }, saved_efforts };
+}
 
 function modelCatalog() {
   const home = path.resolve(process.env.CODEX_HOME || path.join(homedir(), ".codex"));
@@ -55,8 +67,7 @@ function modelCatalog() {
     }));
   } catch { /* Codex may not have populated its cache yet. */ }
   if (!models.length) {
-    models.push({ slug: fallbackModel, name: "GPT-6.3-Astra",
-      efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] });
+    models.push({ slug: fallbackModel, name: "GPT-6.3-Astra", efforts: [...EFFORT_LEVELS] });
   }
   try {
     const config = fs.readFileSync(path.join(home, "config.toml"), "utf8");
@@ -75,6 +86,11 @@ function getModels(state) {
   const selected = models.some(m => m.slug === selected_model);
   return { ok: true, selected_model, default_model,
     models: selected ? models : [{ slug: selected_model, name: selected_model, efforts: [] }, ...models] };
+}
+
+function getSettings(state) {
+  return { ...getModels(state), ...effortSettings(state),
+    default_efforts: { ...DEFAULT_EFFORTS }, effort_levels: [...EFFORT_LEVELS] };
 }
 
 function normalize(value) {
@@ -391,7 +407,7 @@ function board(state, params, stateDir) {
   }
   return {
     ok: true, version: 1, now: now(), selected_conv_id: selected?.conv_id || "",
-    selected_model: state.settings?.model || "",
+    selected_model: state.settings?.model || "", efforts: effortSettings(state).efforts,
     conversations: conversations.map(c => ({ ...pick(c, convFields), ...counts.get(c.conv_id) })),
     conversation: selected ? { ...pick(selected, convFields), arbitration: arbitration(selected),
       images: list(selected.images).filter(img => imageId(img.id)).map(img => pick(img, "id label added_at")) } : null,
@@ -744,14 +760,54 @@ async function updateState(file, change) {
   }
 }
 
+const validModel = model => typeof model === "string" && /^[a-zA-Z0-9._-]{1,80}$/.test(model.trim());
+
 function setModel(file, { model }) {
-  if (typeof model !== "string" || !/^[a-zA-Z0-9._-]{1,80}$/.test(model.trim())) {
-    return failure(400, "Invalid model");
-  }
+  if (!validModel(model)) return failure(400, "Invalid model");
   const selected_model = model.trim();
   return updateState(file, state => {
     state.settings = { ...state.settings, model: selected_model };
     return { ok: true, selected_model };
+  });
+}
+
+function plainObject(value) {
+  return value !== null && typeof value === "object" &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value));
+}
+
+function saveSettings(file, data) {
+  if (!plainObject(data) || Object.keys(data).some(key => !["model", "efforts", "reset_efforts"].includes(key))) {
+    return failure(400, "Invalid settings");
+  }
+  const hasModel = Object.hasOwn(data, "model");
+  const hasEfforts = Object.hasOwn(data, "efforts");
+  const { model, efforts, reset_efforts } = data;
+  if (hasModel && !validModel(model)) return failure(400, "Invalid model");
+  if (Object.hasOwn(data, "reset_efforts") && typeof reset_efforts !== "boolean") {
+    return failure(400, "Invalid reset_efforts");
+  }
+  if (!hasModel && !hasEfforts && !reset_efforts) return failure(400, "Missing settings");
+  if (hasEfforts && !plainObject(efforts)) return failure(400, "Invalid efforts");
+  const entries = hasEfforts ? Object.entries(efforts) : [];
+  for (const [key, value] of entries) {
+    if (!EFFORT_CATEGORIES.includes(key) || (value !== null && value !== "" && !EFFORT_LEVELS.includes(value))) {
+      return failure(400, "Invalid effort");
+    }
+  }
+  return updateState(file, state => {
+    const settings = state.settings ??= {};
+    if (hasModel) settings.model = model.trim();
+    if (reset_efforts || hasEfforts) {
+      const saved = reset_efforts ? {} : { ...settings.efforts };
+      for (const [key, value] of entries) {
+        if (value === null || value === "") delete saved[key];
+        else saved[key] = value;
+      }
+      if (Object.keys(saved).length) settings.efforts = saved;
+      else delete settings.efforts;
+    }
+    return { ok: true, selected_model: getModels(state).selected_model, ...effortSettings(state) };
   });
 }
 
@@ -780,9 +836,291 @@ async function stop(file, { run_id }) {
   });
 }
 
+const DEFAULT_REPOSITORY = "https://github.com/1017293270/codex_working";
+const updateCache = new Map();
+const updating = new Set();
+const SEMVER = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+function parseVersion(version) {
+  const match = typeof version === "string" && SEMVER.exec(version);
+  const pre = match && match[4]?.split(".");
+  if (!match || pre?.some(id => /^0\d+$/.test(id))) throw new Error("Invalid plugin version");
+  return { core: match.slice(1, 4).map(BigInt), pre };
+}
+
+function compareSemver(a, b) {
+  const left = parseVersion(a), right = parseVersion(b);
+  for (let i = 0; i < 3; i++) {
+    if (left.core[i] !== right.core[i]) return left.core[i] > right.core[i] ? 1 : -1;
+  }
+  if (!left.pre || !right.pre) return Number(!left.pre) - Number(!right.pre);
+  for (let i = 0; i < Math.min(left.pre.length, right.pre.length); i++) {
+    const x = left.pre[i], y = right.pre[i];
+    if (x === y) continue;
+    const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+    if (xn !== yn) return xn ? -1 : 1;
+    return (xn ? BigInt(x) > BigInt(y) : x > y) ? 1 : -1;
+  }
+  return left.pre.length - right.pre.length;
+}
+
+function pluginManifest(root) {
+  const file = path.join(root, "plugin.json");
+  if (!fs.lstatSync(file).isFile()) throw new Error("Invalid plugin.json");
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function updateSource({ repository = DEFAULT_REPOSITORY }) {
+  const match = typeof repository === "string" &&
+    /^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(repository);
+  if (!match || match.slice(1).some(part => part === "." || part === "..")) throw new Error("Invalid GitHub repository");
+  const branch = process.env.ASTRA_UPDATE_BRANCH || "main";
+  if (!/^[A-Za-z0-9._\/-]{1,80}$/.test(branch) || branch.includes("..")) throw new Error("Invalid update branch");
+  const slug = match[1] + "/" + match[2];
+  return { slug, repository: "https://github.com/" + slug, branch };
+}
+
+async function remoteVersion({ slug, branch }, fetchImpl) {
+  async function read(url, headers) {
+    const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout?.(6000), redirect: "error" });
+    if (!response.ok) {
+      await response.body?.cancel?.();
+      throw new Error("Download failed");
+    }
+    const { version } = await response.json();
+    if (typeof version !== "string") throw new Error("Invalid plugin version");
+    return version;
+  }
+  try {
+    return await read(`https://raw.githubusercontent.com/${slug}/${branch}/plugin.json`);
+  } catch {
+    return read(`https://api.github.com/repos/${slug}/contents/plugin.json?ref=${encodeURIComponent(branch)}`,
+      { Accept: "application/vnd.github.raw+json", "User-Agent": "astra-architect-workbench" });
+  }
+}
+
+async function updateCheck(pluginRoot, fetchImpl, force) {
+  const root = real(pluginRoot);
+  let current_version = "", repository = DEFAULT_REPOSITORY;
+  try {
+    if (!root) throw new Error("Missing plugin directory");
+    const local = pluginManifest(root);
+    current_version = typeof local.version === "string" ? local.version : "";
+    const source = updateSource(local);
+    repository = source.repository;
+    if (!updateCache.has(root)) updateCache.set(root, new Map());
+    const cache = updateCache.get(root);
+    const cached = cache.get(source.branch);
+    if (force !== "1" && force !== "true" && cached?.expires > Date.now() &&
+        cached.result.repository === repository && cached.result.current_version === current_version) {
+      return { ...cached.result, updating: updating.has(root) };
+    }
+    const latest_version = await remoteVersion(source, fetchImpl);
+    const has_update = compareSemver(latest_version, current_version) > 0;
+    const result = { ok: true, current_version, latest_version, has_update, check_failed: false,
+      error: "", checked_at: now(), repository };
+    cache.set(source.branch, { result, expires: Date.now() + 600_000 });
+    return { ...result, updating: updating.has(root) };
+  } catch {
+    return { ok: true, current_version, latest_version: "", has_update: false, check_failed: true,
+      error: "检查更新失败，请检查网络连接", updating: updating.has(root), checked_at: now(), repository };
+  }
+}
+
+// Publish the version only after the other managed files are in place.
+const PLUGIN_FILES = ["README.md", "LICENSE", "plugin.json"];
+const PLUGIN_DIRS = ["assets", "rules", "scripts", "sidecars", "skills", "tests"];
+const PLUGIN_DOCS = ["rules/AGENTS.md", "skills/astra-architect/SKILL.md",
+  "skills/astra-architect/references/command-cookbook.md"];
+const PLUGIN_CODE = ["scripts/run-astra.mjs", "sidecars/architect-workbench/server.mjs",
+  "sidecars/architect-workbench/index.html"];
+const ARCHIVE_LIMIT = 25 * 1024 * 1024;
+
+async function downloadArchive(url, file, fetchImpl) {
+  const options = { signal: AbortSignal.timeout?.(25_000), redirect: "manual" };
+  let response = await fetchImpl(url, options);
+  // GitHub serves repository archives through a separate download host.
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel?.();
+    const next = new URL(response.headers.get("location"));
+    if (next.origin !== "https://codeload.github.com") throw new Error("Invalid archive redirect");
+    response = await fetchImpl(next.href, options);
+  }
+  if (!response.ok || Number(response.headers?.get?.("content-length")) > ARCHIVE_LIMIT) {
+    await response.body?.cancel?.();
+    throw new Error("Archive download failed");
+  }
+  async function* chunks() {
+    let size = 0;
+    const body = response.body ?? [new Uint8Array(await response.arrayBuffer())];
+    for await (const chunk of body) {
+      size += chunk.byteLength;
+      if (size > ARCHIVE_LIMIT) throw new Error("Archive too large");
+      yield chunk;
+    }
+  }
+  await fs.promises.writeFile(file, chunks());
+}
+
+function updateCommand(command, args, env) {
+  return new Promise((resolve, reject) => {
+    childProcess.execFile(command, args, { timeout: 30_000, windowsHide: true, env: { ...process.env, ...env } },
+      err => err ? reject(err) : resolve());
+  });
+}
+
+async function extractUpdate(temp, { repository, branch, fetchImpl }) {
+  const windows = process.platform === "win32";
+  const extension = windows ? ".zip" : ".tar.gz";
+  const archive = path.join(temp, "archive" + extension);
+  const source = path.join(temp, "source");
+  try {
+    await downloadArchive(repository + "/archive/refs/heads/" + branch + extension, archive, fetchImpl);
+    fs.mkdirSync(source);
+    if (windows) {
+      await updateCommand("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+        "Expand-Archive -LiteralPath $env:ASTRA_ARCHIVE -DestinationPath $env:ASTRA_EXTRACT -ErrorAction Stop"],
+        { ASTRA_ARCHIVE: archive, ASTRA_EXTRACT: source });
+    } else {
+      await updateCommand("tar", ["-xzf", archive, "-C", source, "--strip-components=1"]);
+    }
+  } catch {
+    // A partial extraction must never be mixed with a successful clone.
+    const clone = path.join(temp, "clone");
+    await updateCommand("git", ["clone", "--depth", "1", "--branch", branch, "--", repository + ".git", clone],
+      { GIT_TERMINAL_PROMPT: "0" });
+    return clone;
+  }
+  if (!windows) return source;
+  const entries = fs.readdirSync(source, { withFileTypes: true });
+  if (entries.length !== 1 || !entries[0].isDirectory()) throw new Error("Invalid archive layout");
+  return path.join(source, entries[0].name);
+}
+
+function validateUpdate(source) {
+  for (const name of [...PLUGIN_DIRS, ...PLUGIN_FILES, ...PLUGIN_DOCS, ...PLUGIN_CODE]) {
+    const file = path.join(source, name);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (real(file) !== file || !(PLUGIN_DIRS.includes(name) ? stat?.isDirectory() : stat?.isFile())) {
+      throw new Error("Invalid or missing " + name);
+    }
+  }
+  const { name, version } = pluginManifest(source);
+  if (name !== "astra-architect" || typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new Error("Invalid plugin.json");
+  }
+  return version;
+}
+
+function stageUpdate(source, stage, pluginRoot) {
+  function filter(file) {
+    if ([".git", "state"].includes(path.basename(file).toLowerCase())) return false;
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() && !stat.isDirectory()) throw new Error("Invalid plugin file");
+    return true;
+  }
+  for (const name of [...PLUGIN_DIRS, ...PLUGIN_FILES]) {
+    fs.cpSync(path.join(source, name), path.join(stage, name), { recursive: true, filter });
+  }
+  const normalize = p => p.split(path.sep).join("/");
+  const home = normalize(homedir());
+  const root = normalize(pluginRoot);
+  for (const name of PLUGIN_DOCS) {
+    const file = path.join(stage, name);
+    const contents = fs.readFileSync(file, "utf8")
+      .replaceAll("<USER_HOME>/.gemini/config/plugins/astra-architect", () => root)
+      .replaceAll("<USER_HOME>", () => home);
+    fs.writeFileSync(file, contents);
+  }
+}
+
+// Merge managed paths on the destination filesystem. Keep existing files for
+// rollback and leave local-only entries (including nested state and Git) alone.
+function publishUpdate(stage, pluginRoot) {
+  const undo = [];
+  function publish(name) {
+    const from = path.join(stage, name);
+    const target = path.join(pluginRoot, name);
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!existing) {
+      fs.renameSync(from, target);
+      undo.push(() => fs.renameSync(target, from));
+    } else if (existing.isDirectory() && fs.lstatSync(from).isDirectory()) {
+      for (const entry of fs.readdirSync(from)) publish(path.join(name, entry));
+    } else if (existing.isFile() && fs.lstatSync(from).isFile()) {
+      const backup = path.join(stage, "backup-" + undo.length);
+      // Leave the original in place until the replacement rename succeeds.
+      fs.copyFileSync(target, backup, fs.constants.COPYFILE_FICLONE);
+      fs.renameSync(from, target);
+      undo.push(() => fs.renameSync(backup, target));
+    } else {
+      throw new Error("Unsafe plugin path");
+    }
+  }
+  try {
+    for (const name of PLUGIN_DIRS) publish(name);
+    if (process.platform !== "win32") fs.chmodSync(path.join(pluginRoot, "scripts/run-astra.mjs"), 0o755);
+    for (const name of PLUGIN_FILES) publish(name);
+  } catch (err) {
+    for (const restore of undo.reverse()) restore();
+    throw err;
+  }
+}
+
+async function installFromRemote(options) {
+  const { pluginRoot } = options;
+  const original = fs.lstatSync(pluginRoot);
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()), "astra-update-"));
+  try {
+    const source = await extractUpdate(temp, options);
+    const version = validateUpdate(source);
+    const current = fs.lstatSync(pluginRoot);
+    if (real(pluginRoot) !== pluginRoot || current.dev !== original.dev || current.ino !== original.ino) {
+      throw new Error("Plugin directory changed");
+    }
+    const stage = fs.mkdtempSync(path.join(pluginRoot, ".astra-update-"));
+    try {
+      stageUpdate(source, stage, pluginRoot);
+      publishUpdate(stage, pluginRoot);
+      return version;
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+async function updatePlugin(pluginRoot, fetchImpl, applyUpdate, onUpdated) {
+  const root = real(pluginRoot);
+  if (updating.has(root)) return failure(409, "正在更新中，请稍候");
+  if (!root || root === path.parse(root).root || !path.relative(real(homedir()) || homedir(), root)) {
+    return failure(400, "Unsafe plugin directory");
+  }
+  updating.add(root);
+  try {
+    const local = pluginManifest(root);
+    const result = await applyUpdate({ pluginRoot: root, fetchImpl, ...updateSource(local) });
+    const version = typeof result === "string" ? result : result?.version ?? pluginManifest(root).version;
+    updateCache.delete(root);
+    onUpdated?.();
+    return { ok: true, previous_version: local.version, version, restarting: Boolean(onUpdated),
+      message: "已更新至 v" + version };
+  } catch (err) {
+    const reason = err?.cmd ? "无法下载更新，请检查网络连接和 Git" :
+      String(err?.code || err?.message || "未知错误").split(/[\r\n]/, 1)[0].slice(0, 120);
+    return failure(502, "更新失败：" + reason);
+  } finally {
+    updating.delete(root);
+  }
+}
+
 export function createWorkbenchApi({
   stateDir = process.env.ASTRA_STATE_DIR || path.resolve(here, "../../state"),
   htmlPath = path.join(here, "index.html"),
+  pluginRoot = path.resolve(here, "../.."),
+  fetchImpl = globalThis.fetch,
+  applyUpdate = installFromRemote, onUpdated,
 } = {}) {
   const file = path.join(stateDir, "workbench-state.json");
   return {
@@ -791,8 +1129,12 @@ export function createWorkbenchApi({
       catch { return "<!doctype html><meta charset=utf-8><title>Astra</title><p>工作台加载中…</p>"; }
     },
     healthz: () => ({ ok: true, version: "1.0.0", service: "astra-architect-workbench" }),
+    updateCheck: data => updateCheck(pluginRoot, fetchImpl, data?.force),
+    update: () => updatePlugin(pluginRoot, fetchImpl, applyUpdate, onUpdated),
     models: () => getModels(readState(file)),
     model: (data = {}) => setModel(file, data),
+    settings: () => getSettings(readState(file)),
+    saveSettings: data => saveSettings(file, data),
     board: (data = {}) => board(readState(file), data, stateDir),
     run: (data = {}) => detail(file, data, stateDir),
     compare: (data = {}) => compare(readState(file), data, stateDir),
@@ -804,9 +1146,12 @@ export function createWorkbenchApi({
 
 function routes(api) {
   const handlers = new Map();
-  for (const name of ["healthz", "models", "model", "board", "run", "compare", "diff", "image", "stop"]) {
-    const pathname = name === "healthz" ? "/healthz" : "/api/" + name;
-    const method = name === "stop" || name === "model" ? "POST" : "GET";
+  const names = ["healthz", "models", "model", "settings", "saveSettings", "board", "run", "compare", "diff", "image", "stop",
+    "updateCheck", "update"];
+  for (const name of names) {
+    const slug = name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
+    const pathname = name === "healthz" ? "/healthz" : "/api/" + slug;
+    const method = ["stop", "model", "saveSettings", "update"].includes(name) ? "POST" : "GET";
     const handler = async data => {
       try { return await api[name](data); }
       catch { return failure(500, "Workbench request failed"); }
@@ -816,8 +1161,9 @@ function routes(api) {
   return handlers;
 }
 
-function standalone(api, handlers) {
-  return createServer(async (req, res) => {
+export function createStandaloneHandler(api) {
+  const handlers = routes(api);
+  return async (req, res) => {
     function send(result) {
       res.writeHead(result.contentType ? result.status || 200 : 200,
         { "Content-Type": result.contentType || "application/json", ...result.headers });
@@ -838,37 +1184,41 @@ function standalone(api, handlers) {
           !["http://127.0.0.1:", "http://localhost:"].some(prefix => req.headers.origin === prefix + req.socket.localPort)) {
         return send(failure(403, "Invalid origin"));
       }
-      const data = Object.fromEntries(url.searchParams);
       let body = "";
       req.setEncoding("utf8");
       for await (const chunk of req) {
         body += chunk;
         if (body.length > 65536) return send(failure(413, "Request too large"));
       }
-      if (body) Object.assign(data, JSON.parse(body));
+      const payload = body ? JSON.parse(body) : null;
+      // Validate the original settings object, including its type and any prototype keys.
+      const data = url.pathname === "/api/save-settings" ? payload : { ...Object.fromEntries(url.searchParams), ...payload };
       send(await route.handler(data));
     } catch {
       send(failure(400, "Bad request"));
     }
-  });
+  };
 }
 
 async function start() {
   const env = process.env;
-  const api = createWorkbenchApi();
-  const handlers = routes(api);
   if (env.ANTIGRAVITY_LS_ADDRESS && env.ANTIGRAVITY_CSRF_TOKEN && env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
+    const api = createWorkbenchApi({ onUpdated: () => {
+      // Flush the response before the host's on-failure policy restarts this sidecar.
+      const t = setTimeout(() => process.exit(1), 600);
+      t.unref();
+    } });
     const { SidecarApp, Response } = await import("sidecar_sdk");
     const app = new SidecarApp();
     app.page("/", () => new Response(api.readHtml(), {
       contentType: "text/html; charset=utf-8",
       headers: { "Cache-Control": "no-store" },
     }));
-    for (const [pathname, { handler, method }] of handlers) app.api(pathname, handler, method);
+    for (const [pathname, { handler, method }] of routes(api)) app.api(pathname, handler, method);
     await app.run();
   } else if (env.ASTRA_WORKBENCH_STANDALONE === "1") {
     const port = Number(env.ASTRA_WORKBENCH_PORT || env.PORT || 18790);
-    const server = standalone(api, handlers);
+    const server = createServer(createStandaloneHandler(createWorkbenchApi()));
     server.listen(port, "127.0.0.1", () => console.log("[workbench] listening on 127.0.0.1:" + server.address().port));
   } else {
     console.error("Antigravity environment missing. Local debugging requires ASTRA_WORKBENCH_STANDALONE=1.");

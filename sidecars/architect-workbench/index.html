@@ -8,27 +8,32 @@
   <style>
     :root {
       color-scheme: light;
-      --aw-chrome: #F7F6F3;
-      --aw-bar-glass: rgba(247,246,243,.84);
-      --aw-paper: #FFFFFF;
-      --aw-detail-glass: rgba(255,255,255,.86);
-      --aw-line: rgba(28,25,23,.08);
-      --aw-control: rgba(28,25,23,.13);
-      --aw-ink: #161513;
-      --aw-muted: #3F3D39;
-      --aw-tertiary: #4E4B46;
-      --aw-elevated: #FFFFFF;
-      --aw-thumb: var(--aw-elevated);
-      --aw-hover: #EFECE6;
-      --aw-stone: #F4F3EF;
-      --aw-edge: #E6E3DC;
-      --aw-card-surface: #FCFBF9;
-      --aw-code-surface: #F8F7F4;
-      --aw-sheen: inset 0 1px 0 rgba(255,255,255,.85);
-      --aw-row-shadow: 0 1px 2px rgba(24,20,14,.06), 0 0 0 1px rgba(28,25,23,.07);
-      --aw-button-shadow: var(--aw-sheen), 0 1px 2px rgba(24,20,14,.05), 0 0 0 1px rgba(28,25,23,.10);
-      --aw-thumb-shadow: 0 1px 2.5px rgba(24,20,14,.09), 0 0 0 .5px rgba(28,25,23,.06);
-      --aw-scroll-shadow: 0 6px 16px -8px rgba(24,20,14,.12);
+      --aw-chrome: #F2F1EE;
+      --aw-peach: rgba(255,197,158,.43);
+      --aw-sky: rgba(164,184,255,.41);
+      --aw-mist: rgba(155,209,186,.32);
+      --aw-paper: #FCFBF8;
+      --aw-bar-glass: rgba(255,255,255,.32);
+      --aw-list-glass: rgba(255,255,255,.19);
+      --aw-detail-glass: rgba(255,255,253,.68);
+      --aw-line: rgba(36,32,44,.10);
+      --aw-control: rgba(35,31,40,.18);
+      --aw-ink: #19181B;
+      --aw-muted: #444249;
+      --aw-tertiary: #535157;
+      --aw-elevated: rgba(255,255,255,.53);
+      --aw-thumb: rgba(255,255,255,.83);
+      --aw-selected: rgba(255,255,255,.66);
+      --aw-hover: rgba(255,255,255,.39);
+      --aw-stone: rgba(51,46,46,.075);
+      --aw-edge: rgba(255,255,255,.74);
+      --aw-card-surface: rgba(255,255,253,.51);
+      --aw-code-surface: rgba(63,63,59,.046);
+      --aw-sheen: inset 0 1px 0 rgba(255,255,255,.86);
+      --aw-row-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-edge), 0 3px 5px #251e3410, 0 9px 24px -7px #231b3321;
+      --aw-button-shadow: var(--aw-sheen), 0 0 0 .5px var(--aw-line), 0 2px 4px #241b3012;
+      --aw-thumb-shadow: var(--aw-sheen), 0 1px 4px #18140e21, 0 0 0 .5px #1c191710;
+      --aw-scroll-shadow: 0 6px 16px -8px rgba(24,20,14,.16);
       --aw-accent: #C85A32;
       --aw-clay-bg: #FDF1EC;
       --aw-clay-edge: rgba(200,90,50,.22);
@@ -38,19 +43,19 @@
       --aw-green-edge: rgba(18,128,92,.20);
       --aw-green-ink: #0E6648;
       --aw-amber: #B45309;
-      --aw-amber-bg: #FEF6E6;
+      --aw-amber-bg: rgba(239,155,44,.18);
       --aw-amber-edge: rgba(180,83,9,.22);
-      --aw-amber-ink: #92400E;
+      --aw-amber-ink: #803A09;
       --aw-rose: #BE123C;
-      --aw-rose-bg: #FFF0F3;
+      --aw-rose-bg: rgba(240,86,125,.14);
       --aw-rose-edge: rgba(190,18,60,.20);
       --aw-rose-ink: #9F1239;
       --aw-indigo: #3B52B8;
-      --aw-indigo-bg: #EEF2FF;
+      --aw-indigo-bg: rgba(104,118,238,.14);
       --aw-indigo-edge: rgba(59,82,184,.18);
-      --aw-indigo-ink: #314399;
-      --aw-plum: #76516E;
-      --aw-plum-bg: #F5EFF4;
+      --aw-indigo-ink: #2E3987;
+      --aw-plum: #693762;
+      --aw-plum-bg: rgba(163,85,154,.15);
       --aw-ease: cubic-bezier(.22,1,.36,1);
       --aw-mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
       font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
@@ -58,25 +63,30 @@
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --aw-chrome: #111110;
-      --aw-bar-glass: rgba(17,17,16,.84);
-      --aw-paper: #171614;
-      --aw-detail-glass: rgba(23,22,20,.86);
-      --aw-line: rgba(255,255,255,.08);
-      --aw-control: rgba(255,255,255,.15);
-      --aw-ink: #F3F1EC;
-      --aw-muted: #D4D0C8;
-      --aw-tertiary: #C2BDB3;
-      --aw-elevated: #201F1C;
-      --aw-thumb: #3B3934;
-      --aw-hover: #282622;
-      --aw-stone: #262521;
-      --aw-edge: rgba(255,255,255,.09);
-      --aw-card-surface: var(--aw-elevated);
-      --aw-code-surface: var(--aw-elevated);
-      --aw-sheen: inset 0 1px 0 rgba(255,255,255,.05);
-      --aw-row-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-edge), 0 2px 4px #0003;
-      --aw-button-shadow: var(--aw-row-shadow);
+      --aw-chrome: #0E0E10;
+      --aw-peach: rgba(179,89,46,.28);
+      --aw-sky: rgba(74,83,187,.34);
+      --aw-mist: rgba(45,132,100,.21);
+      --aw-paper: #1A1918;
+      --aw-bar-glass: rgba(26,25,24,.64);
+      --aw-list-glass: rgba(26,25,24,.58);
+      --aw-detail-glass: rgba(26,25,24,.72);
+      --aw-line: rgba(255,255,255,.10);
+      --aw-control: rgba(255,255,255,.20);
+      --aw-ink: #F6F5F3;
+      --aw-muted: #DBD8D7;
+      --aw-tertiary: #C4C1C5;
+      --aw-elevated: rgba(255,255,255,.092);
+      --aw-thumb: rgba(255,255,255,.18);
+      --aw-selected: rgba(255,255,255,.14);
+      --aw-hover: rgba(255,255,255,.075);
+      --aw-stone: rgba(0,0,0,.24);
+      --aw-edge: rgba(255,255,255,.11);
+      --aw-card-surface: rgba(38,37,39,.66);
+      --aw-code-surface: rgba(12,12,15,.32);
+      --aw-sheen: inset 0 1px 0 rgba(255,255,255,.12);
+      --aw-row-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-edge), 0 4px 12px #0004;
+      --aw-button-shadow: var(--aw-sheen), 0 0 0 .5px var(--aw-edge), 0 2px 4px #0003;
       --aw-thumb-shadow: var(--aw-sheen), 0 1px 3px #0005, 0 0 0 .5px var(--aw-edge);
       --aw-scroll-shadow: 0 8px 20px -8px rgba(0,0,0,.45);
       --aw-accent: #EE8C68;
@@ -105,25 +115,30 @@
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
         color-scheme: dark;
-        --aw-chrome: #111110;
-        --aw-bar-glass: rgba(17,17,16,.84);
-        --aw-paper: #171614;
-        --aw-detail-glass: rgba(23,22,20,.86);
-        --aw-line: rgba(255,255,255,.08);
-        --aw-control: rgba(255,255,255,.15);
-        --aw-ink: #F3F1EC;
-        --aw-muted: #D4D0C8;
-        --aw-tertiary: #C2BDB3;
-        --aw-elevated: #201F1C;
-        --aw-thumb: #3B3934;
-        --aw-hover: #282622;
-        --aw-stone: #262521;
-        --aw-edge: rgba(255,255,255,.09);
-        --aw-card-surface: var(--aw-elevated);
-        --aw-code-surface: var(--aw-elevated);
-        --aw-sheen: inset 0 1px 0 rgba(255,255,255,.05);
-        --aw-row-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-edge), 0 2px 4px #0003;
-        --aw-button-shadow: var(--aw-row-shadow);
+        --aw-chrome: #0E0E10;
+        --aw-peach: rgba(179,89,46,.28);
+        --aw-sky: rgba(74,83,187,.34);
+        --aw-mist: rgba(45,132,100,.21);
+        --aw-paper: #1A1918;
+        --aw-bar-glass: rgba(26,25,24,.64);
+        --aw-list-glass: rgba(26,25,24,.58);
+        --aw-detail-glass: rgba(26,25,24,.72);
+        --aw-line: rgba(255,255,255,.10);
+        --aw-control: rgba(255,255,255,.20);
+        --aw-ink: #F6F5F3;
+        --aw-muted: #DBD8D7;
+        --aw-tertiary: #C4C1C5;
+        --aw-elevated: rgba(255,255,255,.092);
+        --aw-thumb: rgba(255,255,255,.18);
+        --aw-selected: rgba(255,255,255,.14);
+        --aw-hover: rgba(255,255,255,.075);
+        --aw-stone: rgba(0,0,0,.24);
+        --aw-edge: rgba(255,255,255,.11);
+        --aw-card-surface: rgba(38,37,39,.66);
+        --aw-code-surface: rgba(12,12,15,.32);
+        --aw-sheen: inset 0 1px 0 rgba(255,255,255,.12);
+        --aw-row-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-edge), 0 4px 12px #0004;
+        --aw-button-shadow: var(--aw-sheen), 0 0 0 .5px var(--aw-edge), 0 2px 4px #0003;
         --aw-thumb-shadow: var(--aw-sheen), 0 1px 3px #0005, 0 0 0 .5px var(--aw-edge);
         --aw-scroll-shadow: 0 8px 20px -8px rgba(0,0,0,.45);
         --aw-accent: #EE8C68;
@@ -166,12 +181,27 @@
       margin: 0;
       display: flex;
       flex-direction: column;
-      background: var(--aw-paper);
+      background: var(--aw-chrome);
+      isolation: isolate;
       color: var(--aw-ink);
       overflow: hidden;
       font-feature-settings: "cv02", "cv03", "cv04", "cv11";
       -webkit-font-smoothing: antialiased;
     }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 74% 55% at 9% 9%, var(--aw-peach), transparent 94%),
+        radial-gradient(ellipse 70% 58% at 93% 23%, var(--aw-sky), transparent 98%),
+        radial-gradient(ellipse 62% 49% at 12% 98%, var(--aw-mist), transparent);
+    }
+    /* Keep stream measurements and scroll anchors live behind the settings pane. */
+    #workbench { display: flex; flex-direction: column; height: 100%; }
+    #workbench[inert] { visibility: hidden; }
     svg {
       width: 16px;
       height: 16px;
@@ -199,30 +229,42 @@
     button:enabled:active { transform: scale(.97); transition: transform 80ms ease-out; }
     :focus-visible, .picker:focus-within { outline: 2px solid var(--aw-accent); outline-offset: 1px; }
     .clip { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .icon { width: 26px; height: 26px; color: var(--aw-muted); flex: none; }
-    .bar, #tasks { background: var(--aw-chrome); border-bottom: 1px solid var(--aw-line); flex: none; }
-    .bar, .detail, #toast {
-      -webkit-backdrop-filter: blur(16px) saturate(150%);
-      backdrop-filter: blur(16px) saturate(150%);
+    .icon { width: 30px; height: 30px; color: var(--aw-muted); flex: none; }
+    .bar, #tasks, #reader, .detail, .settings-header {
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      backdrop-filter: blur(22px) saturate(180%);
+      box-shadow: var(--aw-sheen);
     }
-    .bar {
+    .picker, .icon, .glass-button, .switch, .switch-thumb, .task:hover, .task[aria-pressed="true"],
+    .glass-card, #toast, #jumpLatest {
+      -webkit-backdrop-filter: blur(14px) saturate(145%);
+      backdrop-filter: blur(14px) saturate(145%);
+    }
+    .bar, .settings-header {
       display: flex;
       align-items: center;
-      min-height: 46px;
+      flex: none;
+      min-height: 66px;
       gap: 9px;
-      padding: 8px 17px;
+      padding: 13px 19px;
       background: var(--aw-bar-glass);
+      border-bottom: 1px solid var(--aw-line);
+    }
+    #tasks {
+      flex: none;
+      background: var(--aw-list-glass);
+      border-bottom: 1px solid var(--aw-edge);
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 7px;
       white-space: nowrap;
-      font-size: 13.5px;
+      font-size: 1.17rem;
       font-weight: 620;
       letter-spacing: -.02em;
     }
-    .brand svg { width: 20px; height: 20px; }
+    .brand svg { width: 22px; height: 22px; color: var(--aw-muted); }
     #count, #listCount, .role-chip, .verdict, .severity, .location, #promptStats, .event :is(b,small) {
       display: inline-flex;
       align-items: center;
@@ -237,7 +279,7 @@
       background: var(--aw-stone);
       border-radius: 6px;
     }
-    #count { flex: none; font-size: .85rem; border-radius: 20px; padding: 2px 8px; }
+    #count { margin-left: auto; flex: none; font-size: .85rem; border-radius: 20px; padding: 2px 8px; }
     #count.busy, .verdict.good, .event.done small {
       color: var(--aw-green-ink); background: var(--aw-green-bg); border-color: var(--aw-green-edge);
     }
@@ -265,11 +307,11 @@
       0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb,currentColor 15%,transparent), 0 0 0 3px transparent; }
       50% { box-shadow: 0 0 0 2px color-mix(in srgb,currentColor 24%,transparent), 0 0 0 5px color-mix(in srgb,currentColor 9%,transparent); }
     }
-    .picker, #refresh {
+    .picker, .icon, .glass-button {
       display: inline-flex;
       align-items: center;
-      height: 26px;
-      border-radius: 7px;
+      height: 30px;
+      border-radius: 8px;
       background: var(--aw-elevated);
       box-shadow: var(--aw-button-shadow);
       transition: background-color 140ms, box-shadow 140ms;
@@ -284,32 +326,36 @@
     }
     .model-picker { margin-left: auto; max-width: 36%; font-weight: 500; }
     .scope { flex-shrink: 0; max-width: 25%; }
-    .picker:hover, #refresh:hover { background: var(--aw-hover); }
+    .bar-actions { display: flex; flex: none; align-items: center; gap: inherit; }
+    /* Wrap the actions together before taking space away from either picker. */
+    #barMain:has(#updateBtn:not([hidden])) { flex-wrap: wrap; justify-content: flex-end; }
+    .picker:hover, .icon:enabled:hover, .glass-button:enabled:hover { background: var(--aw-selected); }
     .picker svg { height: 10px; width: 10px; color: var(--aw-muted); }
     .picker select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
     .picker select:disabled { cursor: wait; }
-    #refresh[aria-busy="true"] svg { animation: spin .65s linear infinite; }
+    #refresh[aria-busy="true"] svg, #updateBtn[aria-busy="true"] svg { animation: spin .65s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     #toggle {
-      height: 34px;
+      height: 50px;
       width: 100%;
       justify-content: flex-start;
       gap: 7px;
       padding-inline: 19px;
-      font-size: .92rem;
-      color: var(--aw-muted);
+      font-size: 1.04rem;
+      font-weight: 600;
+      color: var(--aw-ink);
     }
     #toggle:hover { background: transparent; color: var(--aw-ink); }
     #toggle:focus-visible, .task:focus-visible { outline-offset: -2px; }
     #toggle svg { width: 12px; height: 12px; transition: transform .22s var(--aw-ease); }
     #toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
-    #listCount { border-radius: 10px; min-width: 18px; padding: 0 5px; background: var(--aw-line); border: 0; line-height: 16px; }
+    #listCount { font-size: 1rem; padding: 0 2px; background: transparent; border: 0; font-weight: 400; }
     #fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .22s var(--aw-ease); }
     #fold[inert] { grid-template-rows: 0fr; }
     #list {
       min-height: 0;
-      max-height: min(26vh, 215px);
+      max-height: min(30vh, 250px);
       overflow-y: auto;
       overscroll-behavior: contain;
     }
@@ -317,32 +363,41 @@
     #tasks.more #list { mask-image: linear-gradient(to bottom, black calc(100% - 20px), transparent); }
     .task {
       display: flex;
-      width: calc(100% - 28px);
-      margin-inline: 14px;
-      padding: 0 9px;
-      height: 34px;
-      gap: 8px;
-      border-radius: 8px;
+      position: relative;
+      width: calc(100% - 38px);
+      margin-inline: 19px;
+      padding: 0 12px;
+      height: 46px;
+      gap: 10px;
+      border-radius: 10px;
       text-align: left;
       transition: background-color 140ms, box-shadow 140ms, transform 140ms var(--aw-ease);
     }
     .task:first-child { margin-top: 2px; }
-    .task + .task { margin-top: 2px; }
+    .task + .task { margin-top: 5px; }
+    .task:not(:hover,[aria-pressed="true"]) + .task:not(:hover,[aria-pressed="true"])::before {
+      content: "";
+      position: absolute;
+      inset: -3px 0 auto;
+      height: 1px;
+      background: var(--aw-line);
+    }
     .task:last-child { margin-bottom: 9px; }
-    .task:hover { background: var(--aw-hover); }
+    .task:hover { background: var(--aw-hover); box-shadow: var(--aw-button-shadow); }
     .task[aria-pressed="true"] {
-      background: var(--aw-elevated);
+      background: var(--aw-selected);
       box-shadow: var(--aw-row-shadow);
       /* Keep the selected surface in sync with the ink during theme changes. */
       transition: box-shadow 140ms, transform 140ms var(--aw-ease);
     }
     .task .name { flex: 1; font-weight: 500; letter-spacing: -.01em; }
     .task[aria-pressed="true"] .name { font-weight: 600; }
-    .meta { display: flex; align-items: center; gap: 8px; font-size: .84rem; color: var(--aw-muted); }
-    .meta time, #elapsed { font-family: var(--aw-mono); font-variant-numeric: tabular-nums; }
-    .effort { min-width: 2.45em; font-size: .97em; text-align: right; color: var(--aw-tertiary); }
+    .meta { display: flex; align-items: center; gap: 12px; font-size: .92rem; color: var(--aw-muted); }
+    .meta time { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+    .effort { min-width: 4.5em; font-size: .97em; text-align: right; color: var(--aw-tertiary); }
     .effort:empty { display: none; }
-    .role-chip { padding-inline: 5px; border-radius: 5px; }
+    .role-chip { padding-inline: 6px; border-radius: 20px; box-shadow: var(--aw-sheen); font-weight: 600; }
+    .role-chip[data-cat="debug"] { color: var(--aw-rose-ink); background: var(--aw-rose-bg); border-color: var(--aw-rose-edge); }
     .role-chip[data-cat="review"], .verdict.notes, .event.running small {
       color: var(--aw-amber-ink); background: var(--aw-amber-bg); border-color: var(--aw-amber-edge);
     }
@@ -350,15 +405,36 @@
       color: var(--aw-indigo-ink); background: var(--aw-indigo-bg); border-color: var(--aw-indigo-edge);
     }
     .role-chip[data-cat="plan"] { color: var(--aw-plum); background: var(--aw-plum-bg); border-color: color-mix(in srgb,var(--aw-plum) 18%,transparent); }
-    .role-chip[data-cat="fix"] { background: var(--aw-stone); }
+    .role-chip[data-cat="fix"] { background: color-mix(in srgb, var(--aw-muted) 10%, transparent); }
     .status { display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; color: var(--aw-tertiary); }
     .status svg { width: 12px; height: 12px; stroke-width: 2.7; }
-    .status.done { color: var(--aw-green); background: var(--aw-green-bg); }
+    .status.done { color: var(--aw-paper); background: var(--aw-green); }
     .status.error { color: var(--aw-rose); background: var(--aw-rose-bg); }
     .stale::before, .cancelled::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid; }
     .cancelled::before { border-radius: 2px; background: currentColor; border: 0; }
 
-    #reader { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    #reader {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      margin: 8px 9px 10px;
+      overflow: hidden;
+      border-radius: 16px;
+      background: var(--aw-card-surface);
+      box-shadow: var(--aw-row-shadow);
+    }
+    .detail::before {
+      content: "";
+      position: absolute;
+      inset: 6px 0 auto;
+      margin: auto;
+      width: 32px;
+      height: 4px;
+      border-radius: 4px;
+      background: var(--aw-control);
+    }
     .detail {
       position: sticky;
       top: 0;
@@ -367,18 +443,18 @@
       justify-content: space-between;
       gap: 8px;
       z-index: 1;
-      padding: 12px 18px;
+      padding: 17px 18px 12px;
       border-bottom: 1px solid var(--aw-line);
       background: var(--aw-detail-glass);
       transition: box-shadow 180ms var(--aw-ease);
     }
-    #reader.scrolled .detail { box-shadow: var(--aw-scroll-shadow); }
+    #reader.scrolled .detail { box-shadow: var(--aw-sheen), var(--aw-scroll-shadow); }
     .identity { min-width: 0; }
     h1 { font-size: 1.08rem; line-height: 1.45; font-weight: 600; margin: 0; }
     #subtitle { margin-top: 2px; color: var(--aw-muted); font-size: .86rem; line-height: 1.4; text-wrap: balance; overflow-wrap: anywhere; }
     .actions, .switch { display: flex; align-items: center; flex: none; font-size: .9rem; }
     .actions { gap: 6px; }
-    .switch { position: relative; padding: 2px; background: var(--aw-stone); border-radius: 8px; }
+    .switch { position: relative; padding: 2px; box-shadow: inset 0 1px 2px var(--aw-line); background: var(--aw-stone); border-radius: 8px; }
     .switch-thumb {
       position: absolute;
       inset: 2px auto 2px 0;
@@ -388,7 +464,7 @@
       pointer-events: none;
       transition: transform 240ms var(--aw-ease), width 240ms var(--aw-ease);
     }
-    .switch button { position: relative; height: 23px; padding: 0 7px; color: var(--aw-muted); background: none; }
+    .switch button { position: relative; height: 26px; padding: 0 7px; color: var(--aw-muted); background: none; }
     .switch button:hover, .switch button[aria-pressed="true"] { color: var(--aw-ink); }
     .switch button[aria-pressed="true"] { font-weight: 500; }
     .prompt-meta {
@@ -418,8 +494,9 @@
       gap: 9px;
       margin: 9px 18px 0;
       padding: 7px 10px;
-      background: var(--aw-chrome);
-      border-radius: 6px;
+      background: var(--aw-stone);
+      border: 1px solid var(--aw-line);
+      border-radius: 8px;
       font-size: .88rem;
       color: var(--aw-muted);
     }
@@ -463,12 +540,12 @@
     }
     .verdict::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
     .finding {
-      background: var(--aw-card-surface);
-      border: 1px solid var(--aw-edge);
-      border-radius: 10px;
-      padding: 12px 13px;
-      box-shadow: var(--aw-sheen), 0 2px 4px rgba(24,20,14,.035);
+      border-left: 2.5px solid var(--aw-control);
+      padding: 4px 0 4px 13px;
     }
+    .finding.P0 { border-left-color: var(--aw-rose); }
+    .finding.P1 { border-left-color: var(--aw-accent); }
+    .finding.P2 { border-left-color: var(--aw-indigo); }
     .finding:not(:first-child) { margin-top: 1.2em; }
     .finding > header {
       display: flex;
@@ -487,7 +564,7 @@
       color: var(--aw-rose-ink); background: var(--aw-rose-bg); border-color: var(--aw-rose-edge);
     }
     .location { max-width: 100%; font-family: var(--aw-mono); font-weight: 450; letter-spacing: 0; }
-    .table-wrap { overflow: auto; border: 1px solid var(--aw-edge); border-radius: 9px; }
+    .table-wrap { overflow: auto; border: 1px solid var(--aw-line); border-radius: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: .94em; }
     th, td { min-width: 5em; padding: 7px 10px; text-align: left; }
     th { background: var(--aw-stone); font-weight: 600; }
@@ -497,10 +574,9 @@
     :not(pre) > code { background: var(--aw-stone); padding: 2px 4px; font-size: .9em; border-radius: 4px; }
     .code {
       background: var(--aw-code-surface);
-      border: 1px solid var(--aw-edge);
-      border-radius: 9px;
+      border: 1px solid var(--aw-line);
+      border-radius: 8px;
       overflow: hidden;
-      box-shadow: var(--aw-sheen);
     }
     .code-head {
       display: flex;
@@ -578,10 +654,8 @@
       border-radius: 18px;
       background: var(--aw-detail-glass);
       box-shadow: var(--aw-button-shadow), 0 4px 14px rgba(24,20,14,.1);
-      -webkit-backdrop-filter: blur(16px) saturate(150%);
-      backdrop-filter: blur(16px) saturate(150%);
     }
-    #jumpLatest:hover { background: var(--aw-elevated); }
+    #jumpLatest:hover { background: var(--aw-paper); }
     #jumpLatest svg { width: 13px; height: 13px; }
     .event { font-size: .93rem; }
     .event summary { display: flex; align-items: center; gap: 7px; list-style: none; min-height: 21px; }
@@ -612,8 +686,9 @@
     #toast {
       position: fixed;
       bottom: 16px;
-      left: 50%;
-      transform: translateX(-50%);
+      inset-inline: 0;
+      width: fit-content;
+      margin: auto;
       z-index: 3;
       padding: 7px 15px;
       color: var(--aw-ink);
@@ -629,10 +704,212 @@
       text-overflow: ellipsis;
     }
     #toast:empty { display: none; }
-    @media (prefers-reduced-transparency: reduce) {
-      .bar, .detail, #toast, #jumpLatest { -webkit-backdrop-filter: none; backdrop-filter: none; }
-      .bar { background: var(--aw-chrome); }
-      .detail, #toast, #jumpLatest { background: var(--aw-paper); }
+    #settingsView {
+      position: fixed;
+      inset: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      animation: arrive 170ms var(--aw-ease);
+    }
+    .settings-header { position: sticky; top: 0; z-index: 1; background: var(--aw-detail-glass); gap: 12px; }
+    .settings-header h1 { font-size: 1.18rem; }
+    .glass-button { padding-inline: 10px; font-size: .91rem; font-weight: 500; }
+    #closeSettings svg { width: 14px; height: 14px; }
+    #resetEfforts { margin-left: auto; }
+    #saveBadge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--aw-muted);
+      font-size: .82rem;
+      white-space: nowrap;
+    }
+    #saveBadge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--aw-green);
+      box-shadow: 0 0 0 2px var(--aw-green-edge);
+    }
+    #saveBadge[data-state="busy"]::before { background: var(--aw-amber); box-shadow: 0 0 0 2px var(--aw-amber-edge); }
+    #saveBadge[data-state="error"]::before { background: var(--aw-rose); box-shadow: 0 0 0 2px var(--aw-rose-edge); }
+    .settings-content { display: grid; gap: 14px; padding: 20px; max-width: 740px; margin: auto; }
+    .glass-card {
+      min-width: 0;
+      padding: 14px;
+      background: var(--aw-card-surface);
+      border-radius: 14px;
+      box-shadow: var(--aw-row-shadow);
+    }
+    .glass-card h2, .role-title { margin: 0; font-size: .97rem; line-height: 1.45; font-weight: 600; }
+    .glass-card h2 { display: flex; align-items: center; justify-content: space-between; }
+    .settings-picker { width: 100%; margin-block: 8px; height: 32px; padding-inline: 11px; justify-content: space-between; font-size: .96rem; }
+    #levelHint, .role-description, .settings-note, #updateStatus {
+      color: var(--aw-tertiary);
+      font-size: .84rem;
+      line-height: 1.45;
+    }
+    #levelHint .unsupported { opacity: .54; }
+    #customBadge, .role-warning, #currentVersion {
+      font-weight: 500;
+      font-size: .77rem;
+      padding: 1px 7px;
+      border-radius: 10px;
+      color: var(--aw-muted);
+      background: var(--aw-stone);
+    }
+    #presets { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    #presets button[aria-pressed="true"], .glass-button.update-primary {
+      color: var(--aw-rust);
+      background: var(--aw-clay-bg);
+      box-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-accent), 0 3px 9px var(--aw-clay-edge);
+    }
+    #updateBtn {
+      height: 30px;
+      padding-inline: 8px;
+      gap: 4px;
+      border-radius: 16px;
+      font-size: .88rem;
+      font-weight: 600;
+      box-shadow: var(--aw-sheen), 0 0 0 1px var(--aw-clay-edge);
+    }
+    #updateBtn svg { width: 13px; height: 13px; }
+    #updateBtn[aria-busy="true"] path { display: none; }
+    #updateBtn[aria-busy="true"] circle { stroke-dasharray: 26 12; }
+    .glass-button.update-primary:enabled:hover { background: color-mix(in srgb, var(--aw-accent) 16%, var(--aw-paper)); }
+    .glass-button.update-primary:disabled { opacity: .78; }
+    .version-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      overflow-wrap: anywhere;
+    }
+    .version-info { flex: 1 1 15em; min-width: 0; }
+    .version-card h2 { justify-content: flex-start; gap: 7px; flex-wrap: wrap; }
+    #currentVersion { max-width: 100%; font-variant-numeric: tabular-nums; }
+    #updateStatus { margin: 3px 0 0; }
+    #updateStatus.available { color: var(--aw-rust); }
+    #updateStatus.error { color: var(--aw-rose-ink); }
+    .version-actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+    .version-actions button { max-width: 100%; height: auto; min-height: 30px; white-space: normal; }
+    .roles-card { padding-bottom: 5px; }
+    .effort-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(222px, 58%);
+      align-items: center;
+      gap: 8px;
+      padding-block: 10px;
+    }
+    .effort-row + .effort-row { border-top: 1px solid var(--aw-line); }
+    .role-title { display: flex; align-items: center; gap: 7px; }
+    .role-description { margin: 2px 0 0; font-size: .81rem; }
+    .role-warning {
+      color: var(--aw-amber-ink);
+      background: var(--aw-amber-bg);
+      width: fit-content;
+      margin-top: 5px;
+      line-height: 1.5;
+    }
+    .segments {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      border-radius: 8px;
+      background: var(--aw-stone);
+      box-shadow: inset 0 1px 2px var(--aw-line);
+      padding: 2px;
+    }
+    .segments button {
+      position: relative;
+      font-size: .91rem;
+      height: 26px;
+      color: var(--aw-muted);
+      transition: background-color 120ms, box-shadow 120ms;
+    }
+    .segments button:not([aria-checked="true"]) + button:not([aria-checked="true"])::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      width: 1px;
+      height: 12px;
+      background: var(--aw-line);
+    }
+    .segments button[aria-checked="true"] {
+      background: var(--aw-thumb);
+      box-shadow: var(--aw-thumb-shadow);
+      font-weight: 600;
+      color: var(--aw-ink);
+    }
+    .segments button:focus-visible { z-index: 1; }
+    .settings-note { padding-block: 10px; border-radius: 11px; }
+    #settingsError { color: var(--aw-rose-ink); }
+    #retrySettings { margin-inline-start: 8px; color: var(--aw-ink); }
+    @media (width < 460px) {
+      .settings-content { padding: 14px; gap: 13px; }
+      .effort-row { grid-template-columns: minmax(0, 1fr); padding-block: 12px; }
+      .segments button { height: 30px; }
+      .settings-header { padding: 12px; gap: 8px; min-height: 56px; flex-wrap: wrap; }
+      .settings-header h1 { font-size: 1.08rem; }
+      .glass-button { padding-inline: 8px; }
+      #presets { gap: 8px; }
+      .meta time { min-width: 0; }
+      .effort { min-width: 0; }
+    }
+    @media (max-width: 367px) {
+      .settings-header h1 { flex: 1 0 calc(100% - 80px); }
+      #resetEfforts { margin-left: 0; }
+      #saveBadge { margin-left: auto; }
+      .glass-card { padding-inline: 10px; }
+      .segments button { font-size: .86rem; }
+      #presets button { flex: 1; padding-inline: 4px; }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      body::before { display: none; }
+      *, *::before, *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+      :root[data-theme], :root:not([data-theme]) {
+        --aw-bar-glass: var(--aw-chrome);
+        --aw-list-glass: var(--aw-chrome);
+        --aw-detail-glass: var(--aw-paper);
+        --aw-elevated: var(--aw-paper);
+        --aw-card-surface: var(--aw-paper);
+        --aw-edge: var(--aw-control);
+        --aw-thumb: var(--aw-paper);
+        --aw-selected: var(--aw-paper);
+        --aw-hover: color-mix(in srgb, var(--aw-ink) 7%, var(--aw-paper));
+        --aw-stone: color-mix(in srgb, var(--aw-ink) 12%, var(--aw-paper));
+        --aw-code-surface: var(--aw-chrome);
+      }
+      .role-chip, .role-warning, .verdict, .severity, .event small, #count.busy,
+      #stop, #presets button[aria-pressed="true"] {
+        background: var(--aw-paper) !important;
+        border: 1px solid currentColor;
+      }
+      #updateBtn, #applyUpdateBtn {
+        background: var(--aw-paper);
+        box-shadow: 0 0 0 1px currentColor;
+      }
+      .task[aria-pressed="true"], .segments button[aria-checked="true"], .switch-thumb {
+        outline: 1px solid var(--aw-tertiary);
+      }
+      #presets button[aria-pressed="true"] { color: var(--aw-rust); }
+    }
+    @media (max-width: 550px) {
+      #barMain:has(#updateBtn:not([hidden])) .brand span { display: none; }
+      #updateBtn { padding-inline: 6px; gap: 3px; }
+    }
+    @media (max-width: 430px) {
+      .brand span { display: none; }
+      .model-picker { max-width: 44%; }
+      #barMain:has(#updateBtn:not([hidden])) { gap: 4px; }
+      #updateBtn { padding-inline: 5px; font-size: .84rem; }
+    }
+    @media (max-height: 520px) {
+      .bar { min-height: 46px; padding-block: 8px; }
+      #toggle { height: 34px; }
+      #list { max-height: 24vh; }
+      .task { height: 36px; }
     }
     @media (min-width: 401px) and (max-width: 470px) {
       .bar { padding-inline: 12px; gap: 7px; }
@@ -653,7 +930,7 @@
       #subtitle { font-size: .8rem; }
       .switch button, #stop { padding-inline: 6px; }
       #activity { margin-inline: 13px; }
-      .detail { align-items: stretch; flex-direction: column; padding: 9px 13px; }
+      .detail { align-items: stretch; flex-direction: column; padding: 14px 13px 9px; }
       .meta { gap: 5px; }
       #copy { margin-left: auto; }
       #viewport { padding-inline: 13px; }
@@ -663,6 +940,7 @@
       .meta { font-size: .78rem; }
     }
     @media (prefers-reduced-motion: reduce) {
+      button:enabled:active { transform: none; }
       *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
@@ -682,75 +960,132 @@
     <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
   </svg>
 
-  <header class="bar">
-    <div class="brand"><svg aria-hidden="true"><use href="#prism"/></svg>Codex 工作台</div>
-    <span id="count" hidden></span>
-    <label class="picker model-picker">
-      <span class="clip" id="modelName">模型</span>
-      <svg aria-hidden="true"><use href="#caret"/></svg>
-      <select id="modelSelect" aria-label="选择 Codex 模型" disabled></select>
-    </label>
-    <label class="picker scope">
-      <span class="clip" id="scopeName">当前对话</span>
-      <svg aria-hidden="true"><use href="#caret"/></svg>
-      <select id="scope" aria-label="对话范围"><option value="">当前对话</option><option value="*">全部最近</option></select>
-    </label>
-    <button id="refresh" class="icon" aria-label="刷新" title="刷新">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>
-    </button>
-  </header>
-  <nav id="tasks" aria-label="任务列表" hidden>
-    <button id="toggle" aria-expanded="true" aria-controls="list">
-      <svg aria-hidden="true"><use href="#caret"/></svg><span>任务列表</span><span id="listCount"></span>
-    </button>
-    <div id="fold"><div id="list"></div></div>
-  </nav>
-  <p role="status" id="loading">正在连接工作台…</p>
-  <section id="empty" hidden>
-    <svg aria-hidden="true"><use href="#prism"/></svg>
-    <h2>暂无 Codex 运行记录</h2>
-    在左侧发起开发或审查需求后，这里会实时展示输出详情
-    <button id="recent" hidden>查看全部最近</button>
-  </section>
-  <main id="reader" hidden>
-    <header class="detail">
-      <div class="identity">
-        <h1 id="title" class="clip"></h1>
-        <div id="subtitle"></div>
-      </div>
-      <div class="actions">
-        <div class="switch" role="group" aria-label="阅读模式">
-          <span class="switch-thumb" aria-hidden="true"></span>
-          <button id="output" aria-pressed="true" aria-controls="report">输出</button>
-          <button id="prompt" aria-pressed="false" aria-controls="promptPanel">提示词</button>
-          <button id="process" aria-pressed="false" aria-controls="timeline">过程</button>
-        </div>
-        <button class="icon" id="copy" title="复制 Markdown" aria-label="复制 Markdown" disabled><svg aria-hidden="true"><use href="#duplicate"/></svg></button>
-        <button id="stop" hidden>停止</button>
+  <div id="workbench">
+    <header class="bar" id="barMain">
+      <div class="brand"><svg aria-hidden="true"><use href="#prism"/></svg><span>Codex 工作台</span></div>
+      <label class="picker model-picker">
+        <span class="clip" id="modelName">模型</span>
+        <svg aria-hidden="true"><use href="#caret"/></svg>
+        <select id="modelSelect" aria-label="选择 Codex 模型" disabled></select>
+      </label>
+      <label class="picker scope">
+        <span class="clip" id="scopeName">当前对话</span>
+        <svg aria-hidden="true"><use href="#caret"/></svg>
+        <select id="scope" aria-label="对话范围"><option value="">当前对话</option><option value="*">全部最近</option></select>
+      </label>
+      <div class="bar-actions">
+        <button id="updateBtn" class="glass-button update-primary" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 11V5m-2.5 2.5L8 5l2.5 2.5"/></svg>
+          <span>更新</span>
+        </button>
+        <button id="openSettings" class="icon" aria-label="模型与思考强度配置" title="模型与思考强度配置" aria-controls="settingsView">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h4m4 0h10"/>
+            <circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="19" r="2"/>
+          </svg>
+        </button>
+        <button id="refresh" class="icon" aria-label="刷新" title="刷新">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>
+        </button>
       </div>
     </header>
-    <div id="activity" hidden><span class="dot"></span><span class="clip" id="step"></span><time id="elapsed"></time></div>
-    <div id="viewport" tabindex="0" aria-label="任务详情">
-      <div id="report">
-        <article id="article">
-          <div id="liveItems" hidden></div>
-          <div id="finalReport" class="prose"></div>
-        </article>
-        <details id="log" hidden><summary id="summary"></summary><div id="entries"></div></details>
-      </div>
-      <section id="promptPanel" aria-labelledby="promptLabel" hidden>
-        <div class="prompt-meta">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
-          <span id="promptLabel">Gemini 发送给 Codex 的完整提示词</span>
-          <span id="promptStats" hidden></span>
+    <nav id="tasks" aria-label="任务列表" hidden>
+      <button id="toggle" aria-expanded="true" aria-controls="list">
+        <svg aria-hidden="true"><use href="#caret"/></svg><span>任务列表</span><span id="listCount"></span><span id="count" hidden></span>
+      </button>
+      <div id="fold"><div id="list"></div></div>
+    </nav>
+    <p role="status" id="loading">正在连接工作台…</p>
+    <section id="empty" hidden>
+      <svg aria-hidden="true"><use href="#prism"/></svg>
+      <h2>暂无 Codex 运行记录</h2>
+      在左侧发起开发或审查需求后，这里会实时展示输出详情
+      <button id="recent" hidden>查看全部最近</button>
+    </section>
+    <main id="reader" hidden>
+      <header class="detail">
+        <div class="identity">
+          <h1 id="title" class="clip"></h1>
+          <div id="subtitle"></div>
         </div>
-        <article id="promptBody" class="prose"></article>
+        <div class="actions">
+          <div class="switch" role="group" aria-label="阅读模式">
+            <span class="switch-thumb" aria-hidden="true"></span>
+            <button id="output" aria-pressed="true" aria-controls="report">输出</button>
+            <button id="prompt" aria-pressed="false" aria-controls="promptPanel">提示词</button>
+            <button id="process" aria-pressed="false" aria-controls="timeline">过程</button>
+          </div>
+          <button class="icon" id="copy" title="复制 Markdown" aria-label="复制 Markdown" disabled><svg aria-hidden="true"><use href="#duplicate"/></svg></button>
+          <button id="stop" hidden>停止</button>
+        </div>
+      </header>
+      <div id="activity" hidden><span class="dot"></span><span class="clip" id="step"></span><time id="elapsed"></time></div>
+      <div id="viewport" tabindex="0" aria-label="任务详情">
+        <div id="report">
+          <article id="article">
+            <div id="liveItems" hidden></div>
+            <div id="finalReport" class="prose"></div>
+          </article>
+          <details id="log" hidden><summary id="summary"></summary><div id="entries"></div></details>
+        </div>
+        <section id="promptPanel" aria-labelledby="promptLabel" hidden>
+          <div class="prompt-meta">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+            <span id="promptLabel">Gemini 发送给 Codex 的完整提示词</span>
+            <span id="promptStats" hidden></span>
+          </div>
+          <article id="promptBody" class="prose"></article>
+        </section>
+        <div id="timeline" hidden></div>
+      </div>
+      <button id="jumpLatest" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12m-5-5 5 5 5-5"/></svg>回到最新
+      </button>
+    </main>
+  </div>
+  <main id="settingsView" aria-labelledby="settingsTitle" hidden>
+    <header class="settings-header">
+      <button class="glass-button" id="closeSettings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回
+      </button>
+      <h1 id="settingsTitle">模型与思考强度</h1>
+      <button class="glass-button" id="resetEfforts" disabled>恢复默认</button>
+      <span id="saveBadge" role="status" data-state="busy">加载中…</span>
+    </header>
+    <div class="settings-content">
+      <div id="settingsError" class="glass-card" role="alert" hidden>
+        设置加载失败<button id="retrySettings" class="glass-button">重新加载</button>
+      </div>
+      <section class="glass-card">
+        <h2 id="modelLabel">默认模型</h2>
+        <label class="picker settings-picker">
+          <span class="clip" id="settingsModelName">正在加载…</span>
+          <svg aria-hidden="true"><use href="#caret"/></svg>
+          <select id="settingsModelSelect" aria-labelledby="modelLabel" aria-describedby="levelHint" disabled></select>
+        </label>
+        <div id="levelHint"></div>
       </section>
-      <div id="timeline" hidden></div>
+      <section class="glass-card">
+        <h2>快捷预设<span id="customBadge" hidden>自定义</span></h2>
+        <div id="presets"></div>
+      </section>
+      <section class="glass-card roles-card">
+        <h2>按场景配置思考强度</h2>
+        <div id="effortRows"></div>
+      </section>
+      <section class="glass-card version-card">
+        <div class="version-info">
+          <h2>插件版本<span id="currentVersion" hidden></span></h2>
+          <p id="updateStatus" role="status">正在检查更新…</p>
+        </div>
+        <div class="version-actions">
+          <button id="checkUpdateBtn" class="glass-button">检查更新</button>
+          <button id="applyUpdateBtn" class="glass-button update-primary" hidden>更新</button>
+          <button id="reloadWorkbenchBtn" class="glass-button" hidden>立即刷新</button>
+        </div>
+      </section>
+      <footer class="glass-card settings-note">新派发的任务将自动按场景应用以上思考强度，单次口头指定优先生效。</footer>
     </div>
-    <button id="jumpLatest" hidden>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12m-5-5 5 5 5-5"/></svg>回到最新
-    </button>
   </main>
   <div id="toast" role="status"></div>
   <script>
@@ -948,11 +1283,12 @@
     const roles = new Map(Object.entries({
       plan: '方案', 'plan-minimal': '方案', 'plan-defensive': '方案', execute: '开发',
       lane: '并行', integrator: '合并', 'review-redteam': '审查', 'review-contract': '核对',
-      'bug-forensics': '排查', resume: '修改', review: '审查', redteam: '审查', contract: '核对'
+      'bug-forensics': '排查', debug: '排查', resume: '修改', review: '审查', redteam: '审查', contract: '核对'
     }));
     const role = r => roles.get(r.role) || roles.get(r.mode) || '任务';
     function roleCategory(r) {
       const key = roles.has(r.role) ? r.role : r.mode;
+      if (key === 'bug-forensics' || key === 'debug') return 'debug';
       if (key === 'resume') return 'fix';
       if (key?.startsWith('plan')) return 'plan';
       if (['execute', 'lane', 'integrator'].includes(key)) return 'build';
@@ -995,54 +1331,352 @@
       return String(n);
     }
     const modelSelect = $('modelSelect');
-    let selectedModel = '', savingModel = false, loadingModels = false, modelVersion = 0;
+    const settingsModelSelect = $('settingsModelSelect');
+    const settingsView = $('settingsView');
+    const levels = { low: '低', medium: '中', high: '高', xhigh: '极高', max: '超高', ultra: 'ultra' };
+    const scenarios = [
+      ['execute', 'build', '开发', '开发执行', '功能开发、并行泳道与合并'],
+      ['review', 'review', '审查', '代码审查', '独立可靠性审查与契约核对'],
+      ['plan', 'plan', '方案', '方案讨论', '只读方案共创与双盲对撞'],
+      ['resume', 'fix', '修改', '定点修改', '审查返修与会话续接'],
+      ['debug', 'debug', '排查', '根因排查', '复杂故障与根因定位']
+    ];
+    const presets = {
+      '均衡推荐': { execute: 'high', review: 'xhigh', plan: 'high', resume: 'medium', debug: 'high' },
+      '省额提速': { execute: 'medium', review: 'high', plan: 'medium', resume: 'medium', debug: 'high' },
+      '深度攻坚': { execute: 'xhigh', review: 'max', plan: 'xhigh', resume: 'high', debug: 'xhigh' }
+    };
+    let models = [], loadingModels = false, settingsVersion = 0;
+    let selectedModel = '', efforts = {}, defaults = null;
+    const saves = [];
+    let saving = null;
+
+    function setModels(items) {
+      models = items;
+      for (const picker of [modelSelect, settingsModelSelect]) {
+        picker.replaceChildren(...items.map(({ slug, name }) => new Option(name || slug, slug)));
+      }
+      modelSelect.disabled = false;
+    }
     function displayModel(slug) {
-      modelSelect.value = slug;
-      if (modelSelect.selectedIndex < 0) modelSelect.add(new Option(slug, slug, false, true));
-      const name = modelSelect.selectedOptions[0].text;
-      setText($('modelName'), name);
-      modelSelect.title = name;
-      return name;
+      if (!slug) return;
+      for (const picker of [modelSelect, settingsModelSelect]) {
+        if (picker.value !== slug) picker.value = slug;
+        if (picker.selectedIndex < 0) picker.add(new Option(slug, slug, false, true));
+        picker.title = picker.selectedOptions[0].text;
+      }
+      setText($('modelName'), modelSelect.title);
+      setText($('settingsModelName'), settingsModelSelect.title);
     }
     async function loadModels() {
-      if (loadingModels || savingModel) return;
+      if (loadingModels) return;
       loadingModels = true;
       try {
-        const data = await request('models');
-        const options = data.models.map(({ slug, name }) => new Option(name || slug, slug));
-        selectedModel = selectedModel || data.selected_model || data.default_model || options[0]?.value;
+        const data = await request('/api/models');
+        if (defaults) return; // Settings includes the richer model capability list.
+        selectedModel ||= data.selected_model || data.default_model || data.models[0]?.slug;
         if (!selectedModel) throw new Error('models');
-        modelSelect.replaceChildren(...options);
+        setModels(data.models);
         displayModel(selectedModel);
-        modelSelect.disabled = false;
       } catch {
-        toast('模型列表加载失败，请刷新重试');
+        if (!defaults) toast('模型列表加载失败，请刷新重试');
       } finally {
         loadingModels = false;
       }
     }
-    modelSelect.onchange = async () => {
-      const slug = modelSelect.value;
-      if (savingModel || !slug || slug === selectedModel) return;
-      savingModel = true;
-      modelSelect.disabled = true;
-      displayModel(slug);
-      try {
-        const result = await request('model', null, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: slug })
-        });
-        selectedModel = result.selected_model || slug;
-        toast('已切换模型：' + displayModel(selectedModel));
-      } catch {
-        displayModel(selectedModel);
-        toast('模型切换失败，已恢复原模型');
-      } finally {
-        modelVersion++;
-        savingModel = false;
-        modelSelect.disabled = false;
+    function badge(state, text) {
+      $('saveBadge').dataset.state = state;
+      setText($('saveBadge'), text);
+    }
+
+    // Build once to keep keyboard focus on the same radio during saves.
+    $('levelHint').innerHTML = Object.entries(levels).map(([key, label]) =>
+      `<span data-level="${key}">${label}</span>`).join(' · ');
+    $('presets').innerHTML = Object.keys(presets).map(name =>
+      `<button class="glass-button" disabled aria-pressed="false">${name}</button>`).join('');
+    $('effortRows').innerHTML = scenarios.map(([key, cat, chip, label, description]) => `
+      <div class="effort-row" data-role="${key}">
+        <div>
+          <div class="role-title"><span class="role-chip" data-cat="${cat}">${chip}</span><span>${label}</span></div>
+          <p class="role-description">${description}</p>
+          <div class="role-warning" id="warning-${key}" hidden>当前模型不支持，执行时将自动降级</div>
+        </div>
+        <div class="segments" role="radiogroup" aria-label="${label}">
+          ${Object.entries(levels).map(([value, text]) =>
+            `<button role="radio" aria-checked="false" data-level="${value}" title="${text === value ? value : `${text} (${value})`}" disabled>${text}</button>`).join('')}
+        </div>
+      </div>`).join('');
+
+    function drawSettings() {
+      // Replay unconfirmed edits over the last acknowledged state, including resets.
+      let model = selectedModel, values = efforts;
+      for (const { patch } of saves) {
+        if (patch.model) model = patch.model;
+        if (patch.reset_efforts) values = defaults;
+        if (patch.efforts) values = { ...values, ...patch.efforts };
       }
+      displayModel(model);
+      settingsModelSelect.disabled = $('resetEfforts').disabled = !defaults;
+      if (!defaults) return;
+      const supported = models.find(item => item.slug === model)?.efforts;
+      const supports = value => !supported?.length || supported.includes(value);
+      for (const hint of $('levelHint').children) {
+        const key = hint.dataset.level;
+        hint.classList.toggle('unsupported', !supports(key));
+        hint.title = supports(key) ? levels[key] : '当前模型不支持 ' + key;
+      }
+      let matched = false;
+      for (const button of $('presets').children) {
+        const preset = presets[button.textContent];
+        const current = scenarios.every(([key]) => values[key] === preset[key]);
+        button.disabled = false;
+        button.setAttribute('aria-pressed', current);
+        matched ||= current;
+      }
+      $('customBadge').hidden = matched;
+      for (const row of $('effortRows').children) {
+        const key = row.dataset.role, value = values[key];
+        const group = row.querySelector('.segments');
+        const warning = $('warning-' + key);
+        warning.hidden = supports(value);
+        if (warning.hidden) group.removeAttribute('aria-describedby');
+        else group.setAttribute('aria-describedby', warning.id);
+        const focusLevel = supports(value) ? value : Object.keys(levels).find(supports);
+        for (const radio of group.children) {
+          const level = radio.dataset.level;
+          radio.disabled = !supports(level);
+          radio.title = radio.disabled ? '当前模型不支持 ' + level :
+            levels[level] === level ? level : `${levels[level]} (${level})`;
+          radio.setAttribute('aria-checked', level === value);
+          radio.tabIndex = level === focusLevel ? 0 : -1;
+        }
+      }
+    }
+    function acceptSettings(data) {
+      selectedModel = data.selected_model || data.default_model || selectedModel;
+      // A saved override may be higher than the model's effective runtime value.
+      if (data.efforts) efforts = { ...data.efforts, ...data.saved_efforts };
+    }
+    async function loadSettings() {
+      $('settingsError').hidden = true;
+      // Opening during a quick model switch must read its committed result.
+      while (saving) await saving;
+      if (settingsView.hidden) return;
+      const version = ++settingsVersion;
+      badge('busy', '加载中…');
+      try {
+        const data = await request('/api/settings');
+        if (version !== settingsVersion || settingsView.hidden) return;
+        setModels(data.models);
+        defaults = data.default_efforts;
+        acceptSettings(data);
+        drawSettings();
+        badge('saved', '已自动保存');
+      } catch {
+        if (version !== settingsVersion || settingsView.hidden) return;
+        badge('error', '加载失败');
+        $('settingsError').hidden = false;
+      }
+    }
+
+    async function flushSettings() {
+      let failed;
+      while (saves.length) {
+        const { path, patch } = saves[0];
+        const quick = path === '/api/model';
+        try {
+          const result = await request(path, null, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch)
+          });
+          if (quick) selectedModel = result.selected_model || patch.model;
+          else acceptSettings(result);
+          failed = false;
+          if (quick && saves.length === 1 && settingsView.hidden) {
+            toast('已切换模型：' + modelSelect.title);
+          }
+        } catch {
+          failed = true;
+          toast(quick ? '模型切换失败，已恢复原模型' : '设置保存失败，请重试');
+        }
+        saves.shift();
+        settingsVersion++;
+        drawSettings();
+      }
+      saving = null;
+      if (failed) badge('error', '保存失败');
+      else badge('saved', '已自动保存');
+    }
+    function saveSettings(patch, path = '/api/save-settings') {
+      settingsVersion++;
+      // Never mutate the request on the wire. Combine only adjacent unsent edits.
+      const tail = saves.length > 1 && saves.at(-1);
+      if (tail && tail.path === path && patch.efforts && tail.patch.efforts) {
+        tail.patch.efforts = { ...tail.patch.efforts, ...patch.efforts };
+      } else if (tail && tail.path === path && patch.model && tail.patch.model) {
+        tail.patch.model = patch.model;
+      } else {
+        saves.push({ path, patch });
+      }
+      badge('busy', '保存中…');
+      drawSettings();
+      saving ||= flushSettings();
+    }
+    modelSelect.onchange = () => saveSettings({ model: modelSelect.value }, '/api/model');
+    settingsModelSelect.onchange = () => saveSettings({ model: settingsModelSelect.value });
+    $('resetEfforts').onclick = () => saveSettings({ reset_efforts: true });
+    $('presets').onclick = event => {
+      const button = event.target.closest('button:enabled');
+      if (button) saveSettings({ efforts: presets[button.textContent] });
     };
+    $('effortRows').onclick = event => {
+      const radio = event.target.closest('button:enabled');
+      if (!radio || radio.getAttribute('aria-checked') === 'true') return;
+      const key = radio.closest('.effort-row').dataset.role;
+      saveSettings({ efforts: { [key]: radio.dataset.level } });
+    };
+    $('effortRows').onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const group = event.target.closest('.segments');
+      if (!group) return;
+      event.preventDefault();
+      const buttons = [...group.querySelectorAll('button:enabled')];
+      const step = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+        (buttons.indexOf(event.target) + step + buttons.length) % buttons.length;
+      buttons[next]?.focus();
+      buttons[next]?.click();
+    };
+    $('retrySettings').onclick = loadSettings;
+
+    const updateBtn = $('updateBtn'), checkUpdateBtn = $('checkUpdateBtn'), applyUpdateBtn = $('applyUpdateBtn');
+    let updateInfo = null, checkingUpdate = false, updating = false;
+    let updatedVersion = '', restarting = false;
+
+    function drawUpdate(error = '') {
+      const current = updateInfo?.current_version || updatedVersion;
+      const latest = updateInfo?.latest_version;
+      const busy = updating || (updateInfo?.updating === true && !updateInfo.check_failed);
+      const checking = checkingUpdate && !busy;
+      const failed = !checking && updateInfo?.check_failed;
+      const available = !checking && !failed && updateInfo?.has_update === true;
+
+      $('currentVersion').hidden = !current;
+      setText($('currentVersion'), current ? `v${current}` : '');
+      updateBtn.hidden = applyUpdateBtn.hidden = !available && !updating;
+      updateBtn.disabled = applyUpdateBtn.disabled = busy;
+      updateBtn.setAttribute('aria-busy', busy);
+      updateBtn.title = busy ? '正在更新插件…' : available ? `发现新版本 v${latest}（当前 v${current}），点击一键更新` : '';
+      setText(updateBtn.querySelector('span'), busy ? '更新中…' : '更新');
+      setText(applyUpdateBtn, busy ? '更新中…' : available ? `更新至 v${latest}` : '更新');
+      checkUpdateBtn.hidden = busy || restarting;
+      checkUpdateBtn.disabled = checking;
+      setText(checkUpdateBtn, checking ? '检查中…' : '检查更新');
+      $('reloadWorkbenchBtn').hidden = !updatedVersion;
+
+      const status = $('updateStatus');
+      status.classList.toggle('available', available && !busy && !error);
+      status.classList.toggle('error', Boolean(error || failed));
+      let message = error;
+      if (!message) {
+        if (busy) message = '正在下载并无损更新插件（保留历史与配置）…';
+        else if (checking) message = '正在检查更新…';
+        else if (failed) message = '检查更新失败，请检查网络后重试';
+        else if (available) message = `发现新版本 v${latest}，点击即可无损更新`;
+        else if (restarting) message = `已更新至 v${updatedVersion}，正在重新加载工作台…`;
+        else if (updatedVersion) message = `已更新至 v${updatedVersion}，刷新工作台或重启 Antigravity 后完全生效`;
+        else message = '已是最新版本';
+      }
+      setText(status, message);
+    }
+
+    async function checkUpdate(force = false) {
+      if (checkingUpdate || updating || restarting) return;
+      checkingUpdate = true;
+      drawUpdate();
+      try {
+        updateInfo = await request('/api/update-check', force ? { force: 1 } : null);
+      } catch {
+        updateInfo = { current_version: updateInfo?.current_version, check_failed: true };
+      }
+      checkingUpdate = false;
+      drawUpdate();
+      // An update started in another panel must not leave this one permanently disabled.
+      if (updateInfo.updating && !updateInfo.check_failed) setTimeout(() => checkUpdate(false), 2000);
+    }
+
+    async function reloadAfterRestart() {
+      const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+      await delay(1400);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        // Bound each attempt even if the host's fetch bridge stalls during restart.
+        const next = delay(500);
+        const controller = new AbortController();
+        const health = request('/healthz', null, { signal: controller.signal }).catch(() => null);
+        if (await Promise.race([health, next])) return location.reload();
+        controller.abort();
+        await next;
+      }
+      restarting = false;
+      drawUpdate();
+      toast('工作台未自动加载，请刷新或重新打开面板', 5000);
+    }
+
+    async function performUpdate() {
+      if (updating || checkingUpdate || restarting || updateInfo?.updating ||
+          updateInfo?.check_failed || updateInfo?.has_update !== true) return;
+      updating = true;
+      drawUpdate();
+      let result;
+      try {
+        // Read the error body on 409/502 as well as successful responses.
+        const response = await fetcher('/api/update', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
+        });
+        result = await response.json();
+        if (!response.ok || !result?.ok || !result.version) throw new Error('update');
+      } catch {
+        updating = false;
+        const message = '更新失败，' + (result?.error || '请检查网络后重试');
+        drawUpdate(message);
+        toast(message, 5000);
+        return;
+      }
+      updating = false;
+      updatedVersion = result.version;
+      updateInfo = { current_version: result.version, has_update: false };
+      restarting = result.restarting === true;
+      drawUpdate();
+      toast(`已更新至 v${result.version}`);
+      if (restarting) await reloadAfterRestart();
+    }
+
+    checkUpdateBtn.onclick = () => checkUpdate(true);
+    updateBtn.onclick = applyUpdateBtn.onclick = performUpdate;
+    $('reloadWorkbenchBtn').onclick = () => location.reload();
+    $('openSettings').onclick = () => {
+      $('workbench').inert = true;
+      settingsView.hidden = false;
+      settingsView.scrollTop = 0;
+      $('closeSettings').focus({ preventScroll: true });
+      loadSettings();
+      if (!updateInfo || updateInfo.check_failed) checkUpdate(false);
+    };
+    function closeSettings() {
+      settingsView.hidden = true;
+      $('workbench').inert = false;
+      $('openSettings').focus({ preventScroll: true });
+      positionThumb();
+      updateListFade();
+      updateScrollEdge();
+    }
+    $('closeSettings').onclick = closeSettings;
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !settingsView.hidden && document.activeElement?.tagName !== 'SELECT') {
+        event.preventDefault();
+        closeSettings();
+      }
+    });
     function drawScope() {
       const choices = board.conversations.filter(c => c.conv_id !== host);
       const options = choices.map(c =>
@@ -1398,7 +2032,7 @@
       toastTimer = setTimeout(() => setText($('toast'), ''), duration);
     }
     async function request(path, params, options) {
-      const url = '/api/' + path + (params ? '?' + new URLSearchParams(params) : '');
+      const url = path + (params ? '?' + new URLSearchParams(params) : '');
       const res = await fetcher(url, { cache: 'no-store', ...options });
       if (!res.ok) throw new Error(path);
       const data = await res.json();
@@ -1423,7 +2057,7 @@
           const cursor = current.cursor;
           let data;
           try {
-            data = await request('run', { run_id: runId, cursor, wait }, { signal });
+            data = await request('/api/run', { run_id: runId, cursor, wait }, { signal });
             if (data.run_id !== runId) throw new Error('run');
           } catch {
             if (!ownsStream()) return;
@@ -1490,19 +2124,18 @@
       pollVersion++;
       const version = pollVersion;
       const detailAtStart = feed?.detail;
-      const modelAtStart = modelVersion;
-      if (manual && modelSelect.disabled && !savingModel) loadModels();
+      const settingsAtStart = settingsVersion;
+      if (manual && modelSelect.disabled) loadModels();
       $('refresh').setAttribute('aria-busy', manual);
       try {
         const conv = scope && scope !== '*' ? scope : host;
-        const data = await request('board', { conv, workspace, all: scope === '*' ? 1 : 0 });
+        const data = await request('/api/board', { conv, workspace, all: scope === '*' ? 1 : 0 });
         if (version !== pollVersion) return;
         const previous = selectedRun();
         board = data;
-        // Ignore board snapshots requested before a model save finished.
-        if (!savingModel && modelAtStart === modelVersion && data.selected_model &&
-            data.selected_model !== selectedModel) {
-          selectedModel = data.selected_model;
+        // Skip reads that straddle any write. The settings view owns its richer snapshot.
+        if (settingsView.hidden && !saving && settingsAtStart === settingsVersion) {
+          acceptSettings(data);
           displayModel(selectedModel);
         }
         const incoming = selectedRun();
@@ -1544,7 +2177,7 @@
       stopping.add(run_id);
       drawReader();
       try {
-        const result = await request('stop', null, {
+        const result = await request('/api/stop', null, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run_id })
         });
         if (selected === run_id && result.status === 'cancelled' && active(selectedRun())) {
@@ -1636,6 +2269,7 @@
     });
     async function start() {
       loadModels();
+      setTimeout(() => { if (!updateInfo) checkUpdate(false); }, 1200);
       const fallback = setTimeout(() => { if (!workspaceChanged) poll(); }, 1500);
       let uris;
       try { uris = await window.sidecar?.getWorkspaceUris?.(); } catch {}

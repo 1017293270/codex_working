@@ -3,9 +3,10 @@ import childProcess from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createWorkbenchApi } from "../sidecars/architect-workbench/server.mjs";
+import { createStandaloneHandler, createWorkbenchApi } from "../sidecars/architect-workbench/server.mjs";
 
 const server = fileURLToPath(new URL("../sidecars/architect-workbench/server.mjs", import.meta.url));
 
@@ -165,6 +166,575 @@ test("model can initialize an empty workbench before its first run", async t => 
   assert.equal(state.revision, 1);
   assert.deepEqual(state.runs, {});
   assert.deepEqual(state.conversations, {});
+});
+
+const defaultEfforts = { execute: "high", review: "high", plan: "high", resume: "high", debug: "high" };
+
+function standaloneRequest(api) {
+  const handle = createStandaloneHandler(api);
+  return async (method, url, status, body) => {
+    const stream = Readable.from(body === undefined ? [] : [JSON.stringify(body)]);
+    const req = Object.assign(stream, { method, url, headers: {} });
+    let code, result;
+    await handle(req, { writeHead(value) { code = value; }, end(data) { result = data; } });
+    assert.equal(code, status);
+    return JSON.parse(result);
+  };
+}
+
+test("standalone routes expose GET settings and POST save-settings on distinct paths", async t => {
+  const { api, file } = modelFixture(t);
+  const request = standaloneRequest(api);
+  await request("POST", "/api/settings", 405, { reset_efforts: true });
+  await request("GET", "/api/save-settings", 405);
+  await request("POST", "/api/save-settings", 400, { efforts: { ["__proto__"]: "high" } });
+  await request("POST", "/api/save-settings", 400, { model: "ok", ["__proto__"]: null });
+  await request("POST", "/api/save-settings?model=bad", 400, []);
+  assert.equal(fs.existsSync(file), false);
+  const efforts = { plan: "ultra" };
+  await request("POST", "/api/save-settings", 200, { model: "custom", efforts });
+  const settings = await request("GET", "/api/settings", 200);
+  assert.equal(settings.selected_model, "custom");
+  assert.deepEqual(settings.saved_efforts, efforts);
+  assert.deepEqual(settings.efforts, { ...defaultEfforts, ...efforts });
+  assert.deepEqual((await request("GET", "/api/board", 200)).efforts, settings.efforts);
+});
+
+const defaultRepository = "https://github.com/1017293270/codex_working";
+
+function updateFixture(t) {
+  const f = fixture(t);
+  const pluginRoot = fs.realpathSync(f.root);
+  const manifest = path.join(pluginRoot, "plugin.json");
+  const writeManifest = options => fs.writeFileSync(manifest,
+    JSON.stringify({ name: "astra-architect", version: "2.4.0", ...options }));
+  writeManifest();
+  const previous = process.env.ASTRA_UPDATE_BRANCH;
+  delete process.env.ASTRA_UPDATE_BRANCH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.ASTRA_UPDATE_BRANCH;
+    else process.env.ASTRA_UPDATE_BRANCH = previous;
+  });
+  return { ...f, pluginRoot, manifest, writeManifest };
+}
+
+test("GET update-check compares numeric versions and prereleases against the local manifest", async t => {
+  const { pluginRoot } = updateFixture(t);
+  t.mock.method(Date, "now", () => 1797825000123);
+  const urls = [];
+  let version;
+  const request = standaloneRequest(createWorkbenchApi({ pluginRoot, fetchImpl: async url => {
+    urls.push(url);
+    return Response.json({ version });
+  } }));
+  await request("POST", "/api/update-check", 405);
+  for (const [latest, newer] of [["2.5.0", true], ["2.10.0", true], ["2.4.0", false],
+    ["2.3.9", false], ["v3.0.0-beta.1", true], ["2.4.0-rc.1", false], ["2.4.0+build.7", false]]) {
+    version = latest;
+    assert.deepEqual(await request("GET", "/api/update-check?force=1", 200), {
+      ok: true, current_version: "2.4.0", latest_version: latest, has_update: newer,
+      check_failed: false, error: "", updating: false, checked_at: 1797825000, repository: defaultRepository,
+    });
+  }
+  assert.deepEqual([...new Set(urls)], ["https://raw.githubusercontent.com/1017293270/codex_working/main/plugin.json"]);
+});
+
+test("update-check caches successes per plugin and branch for ten minutes and accepts both force values", async t => {
+  const { pluginRoot, workspace, writeManifest, manifest } = updateFixture(t);
+  writeManifest({ repository: "https://github.com/team-x/astra.test.git/", version: "2.5.0-rc.2" });
+  let clock = 1797825000123, count = 0;
+  t.mock.method(Date, "now", () => clock);
+  const fetchImpl = async () => Response.json({ version: "2.5.0-rc." + ++count });
+  const request = standaloneRequest(createWorkbenchApi({ pluginRoot, fetchImpl }));
+  const check = (suffix = "") => request("GET", "/api/update-check" + suffix, 200);
+  const initial = await check();
+  assert.equal(initial.repository, "https://github.com/team-x/astra.test");
+  assert.equal(initial.has_update, false);
+  clock += 599999;
+  assert.deepEqual(await check("?force=0"), initial);
+  clock++;
+  assert.equal((await check()).latest_version, "2.5.0-rc.2");
+  assert.equal((await check("?force=1")).latest_version, "2.5.0-rc.3");
+  assert.equal((await check("?force=true")).latest_version, "2.5.0-rc.4");
+  assert.equal((await check()).has_update, true);
+  process.env.ASTRA_UPDATE_BRANCH = "feature/testing";
+  assert.equal((await check()).latest_version, "2.5.0-rc.5");
+  fs.copyFileSync(manifest, path.join(workspace, "plugin.json"));
+  const other = createWorkbenchApi({ pluginRoot: workspace, fetchImpl });
+  assert.equal((await other.updateCheck()).latest_version, "2.5.0-rc.6");
+  delete process.env.ASTRA_UPDATE_BRANCH;
+  assert.equal((await check()).latest_version, "2.5.0-rc.4");
+  assert.equal(count, 6);
+});
+
+test("update-check falls back once to raw GitHub API content with an encoded branch and a timeout", async t => {
+  const { pluginRoot, writeManifest } = updateFixture(t);
+  writeManifest({ repository: "https://github.com/sample_owner/my.repo.git" });
+  process.env.ASTRA_UPDATE_BRANCH = "release/2.5";
+  for (const fail of [() => { throw new Error("offline"); }, () => new Response(null, { status: 503 }),
+    () => new Response("invalid JSON")]) {
+    const calls = [];
+    const api = createWorkbenchApi({ pluginRoot, fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return calls.length === 1 ? fail() : Response.json({ version: "2.5.0" });
+    } });
+    assert.equal((await api.updateCheck({ force: "true" })).has_update, true);
+    assert.deepEqual(calls.map(c => c.url), [
+      "https://raw.githubusercontent.com/sample_owner/my.repo/release/2.5/plugin.json",
+      "https://api.github.com/repos/sample_owner/my.repo/contents/plugin.json?ref=release%2F2.5",
+    ]);
+    for (const { options } of calls) assert.ok(options.signal instanceof AbortSignal);
+    assert.deepEqual(calls[1].options.headers, {
+      Accept: "application/vnd.github.raw+json", "User-Agent": "astra-architect-workbench",
+    });
+  }
+});
+
+test("update-check returns HTTP 200 without caching network, JSON or version errors", async t => {
+  const { pluginRoot, manifest } = updateFixture(t);
+  t.mock.method(Date, "now", () => 1797825000000);
+  const failed = { ok: true, current_version: "2.4.0", latest_version: "", has_update: false,
+    check_failed: true, error: "检查更新失败，请检查网络连接", updating: false,
+    checked_at: 1797825000, repository: defaultRepository };
+  let calls = 0, respond;
+  const request = standaloneRequest(createWorkbenchApi({ pluginRoot, fetchImpl: async () => {
+    calls++;
+    return respond();
+  } }));
+  const check = () => request("GET", "/api/update-check", 200);
+  respond = () => { throw new Error("offline"); };
+  assert.deepEqual(await check(), failed);
+  assert.equal(calls, 2);
+  respond = () => new Response("broken");
+  assert.deepEqual(await check(), failed);
+  assert.equal(calls, 4);
+  for (const version of [null, 3, "3.4", "3.4.1x", "3.4.0-rc.01", "3.4.0-test_1"]) {
+    respond = () => Response.json({ version });
+    assert.deepEqual(await check(), failed);
+  }
+  respond = () => Response.json({ version: "2.5.0" });
+  assert.equal((await check()).has_update, true);
+  fs.writeFileSync(manifest, "{");
+  assert.deepEqual(await check(), { ...failed, current_version: "" });
+});
+
+test("update-check rejects invalid repositories and branches before fetching", async t => {
+  const { pluginRoot, writeManifest } = updateFixture(t);
+  const fetchImpl = t.mock.fn(async () => Response.json({ version: "2.5.0" }));
+  const api = createWorkbenchApi({ pluginRoot, fetchImpl });
+  for (const repository of ["http://github.com/me/repo", "https://github.com.example/me/repo",
+    "https://github.com/me/repo?ref=abc", "https://github.com/../repo", "file:///tmp/test", "", null, [defaultRepository]]) {
+    writeManifest({ repository });
+    const result = await api.updateCheck();
+    assert.equal(result.check_failed, true);
+    assert.equal(result.current_version, "2.4.0");
+    assert.equal(result.has_update, false);
+  }
+  writeManifest();
+  for (const branch of ["feature/../main", "bad..name", "branch;test", "x".repeat(81)]) {
+    process.env.ASTRA_UPDATE_BRANCH = branch;
+    assert.equal((await api.updateCheck()).check_failed, true);
+  }
+  assert.equal(fetchImpl.mock.callCount(), 0);
+});
+
+test("POST update serializes requests per canonical plugin root and releases the lock after failure", async t => {
+  const { pluginRoot } = updateFixture(t);
+  let rejectUpdate;
+  const pending = new Promise((_, reject) => { rejectUpdate = reject; });
+  const applyUpdate = t.mock.fn(() => pending);
+  const fetchImpl = async () => Response.json({ version: "2.5.0" });
+  const api = createWorkbenchApi({ pluginRoot, fetchImpl, applyUpdate });
+  const request = standaloneRequest(api);
+  await request("GET", "/api/update", 405);
+  assert.equal((await api.updateCheck()).updating, false);
+  const first = api.update();
+  assert.equal((await api.updateCheck()).updating, true);
+  assert.deepEqual(await request("POST", "/api/update", 409), { ok: false, error: "正在更新中，请稍候" });
+  const second = createWorkbenchApi({ pluginRoot: path.join(pluginRoot, "."), fetchImpl, applyUpdate });
+  checkError(await second.update(), 409, "正在更新中，请稍候");
+  assert.equal(applyUpdate.mock.callCount(), 1);
+  rejectUpdate(new Error("offline"));
+  checkError(await first, 502, "更新失败：offline");
+  assert.equal((await api.updateCheck()).updating, false);
+  applyUpdate.mock.mockImplementation(() => ({ version: "2.5.0" }));
+  assert.deepEqual(await request("POST", "/api/update", 200), {
+    ok: true, previous_version: "2.4.0", version: "2.5.0", restarting: false, message: "已更新至 v2.5.0",
+  });
+});
+
+test("POST update rejects filesystem roots, home aliases and invalid sources before installation", async t => {
+  const { pluginRoot, writeManifest, root } = updateFixture(t);
+  const homeAlias = path.join(root, "home");
+  fs.symlinkSync(os.homedir(), homeAlias, "junction");
+  const applyUpdate = t.mock.fn();
+  for (const dir of [path.parse(pluginRoot).root, os.homedir(), homeAlias]) {
+    const api = createWorkbenchApi({ pluginRoot: dir, applyUpdate });
+    checkError(await api.update(), 400, "Unsafe plugin directory");
+  }
+  const api = createWorkbenchApi({ pluginRoot, applyUpdate });
+  writeManifest({ repository: "https://example.org/team/astra" });
+  checkError(await api.update(), 502);
+  writeManifest();
+  process.env.ASTRA_UPDATE_BRANCH = "../other";
+  checkError(await api.update(), 502);
+  assert.equal(applyUpdate.mock.callCount(), 0);
+});
+
+const installedDocs = ["rules/AGENTS.md", "skills/astra-architect/SKILL.md",
+  "skills/astra-architect/references/command-cookbook.md"];
+const archiveExt = process.platform === "win32" ? "zip" : "tar.gz";
+
+function installerFixture(t) {
+  const f = updateFixture(t);
+  f.save();
+  const { pluginRoot, workspace: source } = f;
+  function write(root, file, contents) {
+    const target = path.join(root, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, contents);
+  }
+  const read = file => fs.readFileSync(path.join(pluginRoot, file), "utf8");
+  write(pluginRoot, "README.md", "local readme");
+  write(pluginRoot, "scripts/run-astra.mjs", "old runner");
+  write(pluginRoot, "scripts/local.txt", "custom");
+  write(pluginRoot, ".git/config", "local git");
+  write(pluginRoot, "scripts/state/keep", "local state");
+  const remote = (file, contents) => write(source, file, contents);
+  remote("plugin.json", JSON.stringify({ name: "astra-architect", version: "2.5.0" }));
+  for (const file of ["README.md", "LICENSE", "assets/icon.png", "tests/server.test.mjs", "scripts/run-astra.mjs",
+    "sidecars/architect-workbench/server.mjs", "sidecars/architect-workbench/index.html", "state/workbench-state.json",
+    ".git/config", "scripts/state/keep", "scripts/.git/config", "unmanaged.txt"]) remote(file, "remote " + file);
+  for (const file of installedDocs) {
+    remote(file, "<USER_HOME>/.gemini/config/plugins/astra-architect/docs\n<USER_HOME>/other\n<USER_HOME>");
+  }
+  function archive() {
+    const file = path.join(f.root, "release." + archiveExt);
+    const options = archiveExt === "zip" ? ["-a", "-cf"] : ["-czf"];
+    childProcess.execFileSync("tar", [...options, file, "-C", f.root, path.basename(source)]);
+    return fs.readFileSync(file);
+  }
+  // Even unexpected fallback paths must never contact a remote repository.
+  const git = t.mock.fn((args, options, done) => done(new Error("offline")));
+  const execFile = childProcess.execFile;
+  t.mock.method(childProcess, "execFile", (command, args, options, done) =>
+    command === "git" ? git(args, options, done) : execFile(command, args, options, done));
+  return { ...f, source, read, remote, archive, git };
+}
+
+test("POST update installs a real archive, preserves state and Git, invalidates checks and schedules restart", async t => {
+  const { pluginRoot, read, file, archive, git } = installerFixture(t);
+  const before = fs.readFileSync(file);
+  const stat = fs.statSync(file);
+  const release = archive();
+  const onUpdated = t.mock.fn();
+  const urls = [];
+  const api = createWorkbenchApi({ pluginRoot, onUpdated, fetchImpl: async (url, options) => {
+    urls.push(url);
+    assert.ok(options.signal instanceof AbortSignal);
+    return url.endsWith("plugin.json") ? Response.json({ version: "2.5.0" }) : new Response(release);
+  } });
+  const request = standaloneRequest(api);
+  assert.equal((await api.updateCheck()).has_update, true);
+  const [result, conflict] = await Promise.all([
+    request("POST", "/api/update", 200, { repository: "https://example.org/bad", branch: "other" }),
+    request("POST", "/api/update", 409, {}),
+  ]);
+  assert.deepEqual(conflict, { ok: false, error: "正在更新中，请稍候" });
+  assert.deepEqual(result, { ok: true, previous_version: "2.4.0", version: "2.5.0",
+    restarting: true, message: "已更新至 v2.5.0" });
+  assert.equal(onUpdated.mock.callCount(), 1);
+  assert.equal(git.mock.callCount(), 0);
+  for (const name of ["README.md", "LICENSE", "assets/icon.png", "scripts/run-astra.mjs",
+    "sidecars/architect-workbench/server.mjs", "sidecars/architect-workbench/index.html", "tests/server.test.mjs"]) {
+    assert.equal(read(name), "remote " + name);
+  }
+  assert.equal(JSON.parse(read("plugin.json")).version, "2.5.0");
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(fs.statSync(file).ino, stat.ino);
+  assert.equal(fs.statSync(file).mtimeMs, stat.mtimeMs);
+  assert.equal(read(".git/config"), "local git");
+  assert.equal(read("scripts/state/keep"), "local state");
+  assert.equal(read("scripts/local.txt"), "custom");
+  assert.equal(fs.existsSync(path.join(pluginRoot, "scripts/.git")), false);
+  assert.equal(fs.existsSync(path.join(pluginRoot, "unmanaged.txt")), false);
+  const home = os.homedir().replaceAll("\\", "/");
+  for (const doc of installedDocs) assert.equal(read(doc), pluginRoot.replaceAll("\\", "/") + "/docs\n" + home + "/other\n" + home);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(pluginRoot, "scripts/run-astra.mjs")).mode & 0o777, 0o755);
+  const after = await api.updateCheck();
+  assert.equal(after.current_version, "2.5.0");
+  assert.equal(after.has_update, false);
+  assert.equal(after.updating, false);
+  const raw = "https://raw.githubusercontent.com/1017293270/codex_working/main/plugin.json";
+  assert.deepEqual(urls, [raw, defaultRepository + "/archive/refs/heads/main." + archiveExt, raw]);
+});
+
+test("POST update rejects incomplete archives and invalid manifests before changing installed files", async t => {
+  const { pluginRoot, read, source, remote, archive, git } = installerFixture(t);
+  const onUpdated = t.mock.fn();
+  const original = ["plugin.json", "README.md", "scripts/run-astra.mjs", "state/workbench-state.json", ".git/config"];
+  const before = original.map(read);
+  let release;
+  const api = createWorkbenchApi({ pluginRoot, onUpdated, fetchImpl: async () => new Response(release) });
+  async function expectFailure() {
+    release = archive();
+    const entries = fs.readdirSync(pluginRoot);
+    const result = await api.update();
+    checkError(result, 502);
+    assert.match(JSON.parse(result.body).error, /^更新失败：.+/);
+    assert.deepEqual(fs.readdirSync(pluginRoot), entries);
+    assert.deepEqual(original.map(read), before);
+  }
+  for (const manifest of ["{", '{"name":"other","version":"2.5.0"}', '{"name":"astra-architect","version":"v2.5.0"}',
+    '{"name":"astra-architect","version":["2.5.0"]}']) {
+    remote("plugin.json", manifest);
+    await expectFailure();
+  }
+  remote("plugin.json", '{"name":"astra-architect","version":"2.5.0"}');
+  for (const name of ["LICENSE", "assets", installedDocs[2], "sidecars/architect-workbench/index.html"]) {
+    const target = path.join(source, name);
+    fs.renameSync(target, target + ".missing");
+    await expectFailure();
+    fs.renameSync(target + ".missing", target);
+  }
+  assert.equal(onUpdated.mock.callCount(), 0);
+  assert.equal(git.mock.callCount(), 0);
+});
+
+test("POST update rolls back replacements instead of following a destination link into state", async t => {
+  const { pluginRoot, stateDir, read, archive } = installerFixture(t);
+  const release = archive();
+  const onUpdated = t.mock.fn();
+  const linked = path.join(pluginRoot, "sidecars");
+  fs.symlinkSync(stateDir, linked, "junction");
+  const entries = fs.readdirSync(pluginRoot);
+  const state = read("state/workbench-state.json");
+  const api = createWorkbenchApi({ pluginRoot, onUpdated, fetchImpl: async () => new Response(release) });
+  checkError(await api.update(), 502);
+  assert.equal(onUpdated.mock.callCount(), 0);
+  assert.deepEqual(fs.readdirSync(pluginRoot), entries);
+  assert.equal(JSON.parse(read("plugin.json")).version, "2.4.0");
+  assert.equal(read("scripts/run-astra.mjs"), "old runner");
+  assert.equal(read("scripts/state/keep"), "local state");
+  assert.equal(read("state/workbench-state.json"), state);
+  assert.equal(fs.existsSync(path.join(stateDir, "architect-workbench")), false);
+  assert.ok(fs.lstatSync(linked).isSymbolicLink());
+});
+
+test("POST update keeps a locked destination intact and rolls back earlier files on a rename error", async t => {
+  const { pluginRoot, read, archive } = installerFixture(t);
+  const release = archive();
+  const before = fs.readdirSync(pluginRoot);
+  const state = read("state/workbench-state.json");
+  const blocked = path.join(pluginRoot, "README.md");
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === blocked) throw Object.assign(new Error("locked"), { code: "EPERM" });
+    return rename(from, to);
+  });
+  const api = createWorkbenchApi({ pluginRoot, fetchImpl: async () => new Response(release) });
+  checkError(await api.update(), 502);
+  assert.equal(read("README.md"), "local readme");
+  assert.equal(JSON.parse(read("plugin.json")).version, "2.4.0");
+  assert.equal(read("scripts/run-astra.mjs"), "old runner");
+  assert.equal(read("state/workbench-state.json"), state);
+  assert.deepEqual(fs.readdirSync(pluginRoot), before);
+});
+
+test("POST update rechecks the plugin directory if it changes during download", async t => {
+  const { root, manifest, stateDir, archive } = installerFixture(t);
+  const release = archive();
+  const pluginRoot = path.join(root, "installed");
+  fs.mkdirSync(pluginRoot);
+  fs.copyFileSync(manifest, path.join(pluginRoot, "plugin.json"));
+  const before = fs.readdirSync(stateDir);
+  const api = createWorkbenchApi({ pluginRoot, fetchImpl: async () => {
+    fs.renameSync(pluginRoot, pluginRoot + ".old");
+    fs.symlinkSync(stateDir, pluginRoot, "junction");
+    return new Response(release);
+  } });
+  checkError(await api.update(), 502);
+  assert.deepEqual(fs.readdirSync(stateDir), before);
+});
+
+test("POST update falls back to a noninteractive shallow clone after extraction or download failure", async t => {
+  const { pluginRoot, writeManifest, source, read, git } = installerFixture(t);
+  process.env.ASTRA_UPDATE_BRANCH = "feature/updates";
+  git.mock.mockImplementation((args, options, done) => {
+    fs.cpSync(source, args.at(-1), { recursive: true });
+    done(null);
+  });
+  for (const response of [new Response("corrupt archive"), new Response(null, { status: 503 })]) {
+    writeManifest({ repository: "https://github.com/team/example.git" });
+    const api = createWorkbenchApi({ pluginRoot, fetchImpl: async () => response });
+    assert.deepEqual(await api.update(), { ok: true, previous_version: "2.4.0", version: "2.5.0",
+      restarting: false, message: "已更新至 v2.5.0" });
+    const [args, options] = git.mock.calls.at(-1).arguments;
+    assert.deepEqual(args.slice(0, -1), ["clone", "--depth", "1", "--branch", "feature/updates",
+      "--", "https://github.com/team/example.git"]);
+    assert.equal(options.env.GIT_TERMINAL_PROMPT, "0");
+    assert.equal(fs.existsSync(path.dirname(args.at(-1))), false);
+    assert.equal(read("scripts/run-astra.mjs"), "remote scripts/run-astra.mjs");
+    assert.equal(read(".git/config"), "local git");
+  }
+  assert.equal(git.mock.callCount(), 2);
+});
+
+test("POST update stops oversized downloads with or without content-length and cleans failed attempts", async t => {
+  const { pluginRoot, git, read } = installerFixture(t);
+  const chunk = new Uint8Array(1024 * 1024);
+  for (const headers of [{ "content-length": "26214401" }, {}]) {
+    let sent = 0, cancelled = false;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (++sent <= 32) controller.enqueue(chunk);
+        else controller.close();
+      },
+      cancel() { cancelled = true; },
+    });
+    const api = createWorkbenchApi({ pluginRoot, fetchImpl: async () => new Response(body, { headers }) });
+    checkError(await api.update(), 502);
+    assert.equal(cancelled, true);
+    assert.ok(sent <= (headers["content-length"] ? 1 : 27));
+    assert.equal(fs.existsSync(path.dirname(git.mock.calls.at(-1).arguments[0].at(-1))), false);
+    assert.equal(read("README.md"), "local readme");
+  }
+});
+
+test("Windows update follows GitHub's archive redirect and expands the zip with noninteractive PowerShell", async t => {
+  const { pluginRoot, source, read } = installerFixture(t);
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", { value: platform }));
+  const urls = [];
+  const location = "https://codeload.github.com/1017293270/codex_working/zip/refs/heads/main";
+  const fetchImpl = async url => {
+    urls.push(url);
+    return url === location ? new Response("zip bytes") : new Response(null, { status: 302, headers: { location } });
+  };
+  const expand = t.mock.method(childProcess, "execFile", (command, args, { env }, done) => {
+    if (command !== "powershell") return done(new Error("Unexpected command"));
+    assert.equal(fs.readFileSync(env.ASTRA_ARCHIVE, "utf8"), "zip bytes");
+    fs.cpSync(source, path.join(env.ASTRA_EXTRACT, "repo-main"), { recursive: true });
+    done(null);
+  });
+  assert.equal((await createWorkbenchApi({ pluginRoot, fetchImpl }).update()).version, "2.5.0");
+  assert.deepEqual(urls, [defaultRepository + "/archive/refs/heads/main.zip", location]);
+  const [command, args, { env }] = expand.mock.calls[0].arguments;
+  assert.equal(command, "powershell");
+  assert.deepEqual(args.slice(0, 3), ["-NoProfile", "-NonInteractive", "-Command"]);
+  assert.match(args[3], /^Expand-Archive -LiteralPath /);
+  assert.equal(fs.existsSync(env.ASTRA_ARCHIVE), false);
+  assert.equal(read("README.md"), "remote README.md");
+});
+
+test("settings and board merge only valid saved efforts without changing legacy model responses", t => {
+  const { api, root, state, save, file } = modelFixture(t);
+  fs.writeFileSync(path.join(root, "config.toml"), 'model = "configured"\n');
+  const defaults = { ...api.models(), efforts: defaultEfforts, saved_efforts: {}, default_efforts: defaultEfforts,
+    effort_levels: ["low", "medium", "high", "xhigh", "max", "ultra"] };
+  assert.deepEqual(api.settings(), defaults);
+  assert.deepEqual(api.board().efforts, defaultEfforts);
+  assert.equal(fs.existsSync(file), false);
+  state.settings = { model: "saved", efforts: { review: "ultra", debug: "high", plan: "invalid",
+    resume: null, extra: "low", constructor: "medium" } };
+  save();
+  const saved_efforts = { review: "ultra", debug: "high" };
+  const efforts = { ...defaultEfforts, ...saved_efforts };
+  assert.deepEqual(api.settings(), { ...defaults, ...api.models(), efforts, saved_efforts });
+  assert.equal(api.settings().selected_model, "saved");
+  assert.deepEqual(api.board().efforts, efforts);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), state);
+});
+
+test("saveSettings combines model and partial overrides, clears keys and resets before applying replacements", async t => {
+  const { api, state, file, save } = modelFixture(t);
+  state.settings = { model: "old", extra: { keep: true }, efforts: { review: "low", debug: "max" } };
+  save();
+  let revision = state.revision;
+  async function update(data, saved_efforts, selected_model = "new-2.0") {
+    const efforts = { ...defaultEfforts, ...saved_efforts };
+    assert.deepEqual(await api.saveSettings(data), { ok: true, selected_model, efforts, saved_efforts });
+    const saved = JSON.parse(fs.readFileSync(file));
+    assert.equal(saved.revision, ++revision);
+    assert.deepEqual(saved.settings.extra, state.settings.extra);
+    assert.deepEqual(saved.settings.efforts ?? {}, saved_efforts);
+    assert.equal(saved.settings.model, selected_model);
+    assert.deepEqual(api.settings().saved_efforts, saved_efforts);
+    assert.deepEqual(api.board().efforts, efforts);
+  }
+  await update({ model: " new-2.0 ", efforts: { plan: "xhigh", review: "medium" } },
+    { plan: "xhigh", review: "medium", debug: "max" });
+  await update({ efforts: { plan: null, debug: "", execute: "low" }, reset_efforts: false },
+    { review: "medium", execute: "low" });
+  await update({ reset_efforts: true, efforts: { resume: "ultra" } }, { resume: "ultra" });
+  await update({ model: "other" }, { resume: "ultra" }, "other");
+  await update({ reset_efforts: true }, {}, "other");
+});
+
+test("saveSettings rejects invalid fields and prototype keys before any disk access or lock", async t => {
+  const { api, file, save } = modelFixture(t);
+  save();
+  const before = fs.readFileSync(file);
+  const mkdir = t.mock.method(fs, "mkdirSync");
+  const write = t.mock.method(fs, "writeFileSync");
+  const read = t.mock.method(fs, "readFileSync");
+  for (const data of [
+    undefined, null, [], 123, "model", {}, { reset_efforts: false }, { model: "ok", unknown: true },
+    { model: "ok", efforts: { plan: "max", debug: "bad" } }, { reset_efforts: true, efforts: null },
+    ...[undefined, null, 1, "true", []].map(reset_efforts => ({ model: "ok", reset_efforts })),
+    ...[undefined, null, 123, ["x"], "", "  ", "a/b", "a b", "x".repeat(81)].map(model => ({ model, efforts: {} })),
+    ...[undefined, null, [], "low", 1, false, new Date(), Object.create({ plan: "low" }),
+      { lane: "high" }, { debug: " " }, { plan: "HIGH" }, { review: [] }, { resume: false }, { execute: undefined },
+      { constructor: "low" }, { prototype: "low" }, { toString: "medium" }, JSON.parse('{"__proto__":"high"}'),
+    ].map(efforts => ({ efforts, model: "valid" })),
+    JSON.parse('{"model":"valid","__proto__":{"reset_efforts":true}}'),
+  ]) checkError(await api.saveSettings(data), 400);
+  assert.equal(mkdir.mock.callCount(), 0);
+  assert.equal(write.mock.callCount(), 0);
+  assert.equal(read.mock.callCount(), 0);
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test("saveSettings merges updates made by another writer while waiting for the shared lock", async t => {
+  const { api, state, file, save } = modelFixture(t);
+  save();
+  fs.writeFileSync(file + ".lock", "");
+  const pending = api.saveSettings({ efforts: { review: "max" } });
+  state.revision++;
+  state.settings = { model: "concurrent", efforts: { execute: "low" }, unrelated: 42 };
+  state.conversations.a.title = "concurrent writer";
+  state.runs["run-r"].tokens.total++;
+  save();
+  fs.unlinkSync(file + ".lock");
+  const saved_efforts = { execute: "low", review: "max" };
+  assert.deepEqual(await pending, { ok: true, selected_model: "concurrent", saved_efforts,
+    efforts: { ...defaultEfforts, ...saved_efforts } });
+  const saved = JSON.parse(fs.readFileSync(file));
+  assert.deepEqual(saved.settings, { ...state.settings, efforts: saved_efforts });
+  assert.deepEqual(saved.conversations, state.conversations);
+  assert.deepEqual(saved.runs, state.runs);
+  assert.equal(saved.active_conv_id, state.active_conv_id);
+  assert.equal(saved.revision, state.revision + 1);
+  assert.equal(fs.existsSync(file + ".lock"), false);
+});
+
+test("saveSettings initializes a new workbench with the effective model and no saved model", async t => {
+  const { root } = modelFixture(t);
+  fs.writeFileSync(path.join(root, "config.toml"), 'model = "from-config"\n');
+  const stateDir = path.join(root, "new-state");
+  const api = createWorkbenchApi({ stateDir });
+  const efforts = { debug: "xhigh" };
+  assert.deepEqual(await api.saveSettings({ efforts }), { ok: true, selected_model: "from-config",
+    efforts: { ...defaultEfforts, ...efforts }, saved_efforts: efforts });
+  const saved = JSON.parse(fs.readFileSync(path.join(stateDir, "workbench-state.json")));
+  assert.equal(saved.version, 1);
+  assert.equal(saved.revision, 1);
+  assert.deepEqual(saved.settings, { efforts });
+  assert.deepEqual(saved.conversations, {});
+  assert.deepEqual(saved.runs, {});
+  assert.deepEqual(await api.model({ model: "legacy" }), { ok: true, selected_model: "legacy" });
+  assert.deepEqual(api.settings().saved_efforts, efforts);
 });
 
 test("board selection, liveness, counts, privacy and global ordering", t => {

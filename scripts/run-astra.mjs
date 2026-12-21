@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 
 const home = os.homedir();
+const codexHome = process.env.CODEX_HOME || path.join(home, '.codex');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const stateDir = path.resolve(process.env.ASTRA_STATE_DIR || path.join(root, 'state'));
 const stateFile = path.join(stateDir, 'workbench-state.json');
@@ -22,12 +23,15 @@ const hex = () => randomBytes(6).toString('hex');
 const modes = ['execute', 'review', 'resume', 'fork'];
 const roles = ['plan', 'plan-minimal', 'plan-defensive', 'execute', 'lane', 'integrator',
   'review-redteam', 'review-contract', 'bug-forensics', 'resume'];
+const EFFORT_CATEGORIES = ['execute', 'review', 'plan', 'resume', 'debug'];
+const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const DEFAULT_EFFORTS = Object.fromEntries(EFFORT_CATEGORIES.map(key => [key, 'high']));
 const enums = {
   role: roles, tier: ['T1', 'T2', 'T3'], phase: ['plan', 'visual', 'execute', 'validate', 'arbitrate'],
-  effort: ['medium', 'high', 'xhigh', 'max'], 'service-tier': ['default', 'priority'],
+  category: EFFORT_CATEGORIES, effort: EFFORT_LEVELS, 'service-tier': ['default', 'priority'],
   status: ['accepted', 'rejected', 'note'],
 };
-const switches = new Set(['worktree', 'no-isolate', 'verbose', 'adversarial', 'delete-branch', 'force']);
+const switches = new Set(['worktree', 'no-isolate', 'verbose', 'adversarial', 'delete-branch', 'force', 'reset']);
 
 function check(ok, message) {
   if (!ok) throw Object.assign(new Error(message), { exitCode: 2 });
@@ -37,13 +41,14 @@ function parse([mode, ...args]) {
   const run = modes.includes(mode);
   const flags = {
     execute: 'worktree', review: 'adversarial base', resume: 'session', fork: 'session',
-    'set-model': 'model', 'set-phase': 'workspace title tier phase', 'add-image': 'workspace path label',
+    'set-model': 'model', 'set-effort': 'category effort reset',
+    'set-phase': 'workspace title tier phase', 'add-image': 'workspace path label',
     'add-note': 'workspace status summary', 'cleanup-worktree': 'delete-branch force', doctor: '',
   };
   check(Object.hasOwn(flags, mode), 'Usage: run-astra.mjs <' + Object.keys(flags).join('|') + '> ...');
   const allowed = flags[mode].split(' ');
   if (run) allowed.push(...'prompt output role label phase tier model effort service-tier image no-isolate verbose'.split(' '));
-  if (!['doctor', 'cleanup-worktree', 'set-model'].includes(mode)) allowed.push('conv-id');
+  if (!['doctor', 'cleanup-worktree', 'set-model', 'set-effort'].includes(mode)) allowed.push('conv-id');
   const opts = { mode, files: [], image: [] };
   while (args.length) {
     const arg = args.shift();
@@ -53,6 +58,7 @@ function parse([mode, ...args]) {
     }
     const key = arg.slice(2);
     check(key && allowed.includes(key), 'Unsupported option for ' + mode + ': ' + arg);
+    if (mode === 'set-effort') check(!Object.hasOwn(opts, key), 'Duplicate option: ' + arg);
     const value = switches.has(key) || args.shift();
     check(value === true || (value?.trim() && !value.startsWith('--')), 'Missing value for ' + arg);
     if (Object.hasOwn(enums, key)) check(enums[key].includes(value), 'Invalid ' + arg + ': ' + value);
@@ -64,6 +70,8 @@ function parse([mode, ...args]) {
   if (allowed.includes('conv-id')) check(/^conv-[\w.-]+$/.test(opts['conv-id']), 'Expected --conv-id conv-...');
   if (allowed.includes('session')) check(opts.session && !opts.session.startsWith('-'), 'Expected --session <id>');
   if (mode === 'set-model') check(/^[a-zA-Z0-9._-]{1,80}$/.test(opts.model ?? ''), 'Invalid or missing --model slug');
+  if (mode === 'set-effort') check(opts.reset ? !opts.category && !opts.effort : opts.category && opts.effort,
+    'Expected --category <category> --effort <level> or --reset');
   if (mode === 'add-image') check(opts.path, 'Expected --path');
   if (mode === 'add-note') check(opts.status && opts.summary, 'Expected --status and --summary');
   const count = opts.files.length;
@@ -209,6 +217,20 @@ function metadata(opts) {
       state.settings.model = opts.model;
       return { ok: true, model: opts.model };
     }
+    if (opts.mode === 'set-effort') {
+      const { category, effort, reset } = opts;
+      const settings = state.settings ??= {};
+      if (reset) {
+        delete settings.efforts;
+        return { ok: true, reset, efforts: DEFAULT_EFFORTS };
+      }
+      settings.efforts = { ...settings.efforts, [category]: effort };
+      const efforts = { ...DEFAULT_EFFORTS };
+      for (const key of EFFORT_CATEGORIES) {
+        if (EFFORT_LEVELS.includes(settings.efforts[key])) efforts[key] = settings.efforts[key];
+      }
+      return { ok: true, category, effort, efforts };
+    }
     const c = conversation(state, opts, workspace);
     if (file) return registerImage(c, file, opts.label);
     if (opts.mode !== 'add-note') return c;
@@ -277,7 +299,7 @@ function doctor() {
 }
 
 function isolation() {
-  const file = path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml');
+  const file = path.join(codexHome, 'config.toml');
   const config = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   // Keep custom providers intact. Only carry over the system proxy preference.
   if ([...config.matchAll(/^\s*model_provider\s*=\s*["']([^"']+)["']/gm)].some(m => m[1] !== 'openai')) return [];
@@ -334,6 +356,33 @@ function processStart(pid) {
   } catch { return ''; }
 }
 
+function effortCategory(role, mode) {
+  if (['execute', 'lane', 'integrator'].includes(role)) return 'execute';
+  if (['review-redteam', 'review-contract'].includes(role)) return 'review';
+  if (role.startsWith('plan')) return 'plan';
+  if (role === 'resume') return 'resume';
+  if (role === 'bug-forensics') return 'debug';
+  if (mode === 'review') return 'review';
+  return mode === 'resume' || mode === 'fork' ? 'resume' : 'execute';
+}
+
+function inheritedEffort(settings, category, model) {
+  const effort = settings?.efforts?.[category];
+  if (!EFFORT_LEVELS.includes(effort)) return DEFAULT_EFFORTS[category];
+  let levels;
+  try {
+    const cache = JSON.parse(fs.readFileSync(path.join(codexHome, 'models_cache.json'), 'utf8'));
+    levels = cache.models.find(m => m?.slug === model)?.supported_reasoning_levels;
+  } catch { return effort; }
+  if (!Array.isArray(levels) || !levels.length) return effort;
+  const supported = EFFORT_LEVELS.filter(key => levels.some(level => (level?.effort ?? level) === key));
+  if (!supported.length || supported.includes(effort)) return effort;
+  const lower = supported.filter(key => EFFORT_LEVELS.indexOf(key) < EFFORT_LEVELS.indexOf(effort));
+  const adjusted = lower.at(-1) || supported[0];
+  console.error('Astra: ' + model + ' does not support ' + effort + ' effort, using ' + adjusted);
+  return adjusted;
+}
+
 function startRun(opts, workspace, images, spec) {
   const runnerStart = processStart(process.pid);
   const id = 'run-' + Date.now() + '-' + hex();
@@ -348,10 +397,11 @@ function startRun(opts, workspace, images, spec) {
   }
   return update(state => {
     const c = conversation(state, opts, workspace, phase);
+    const model = opts.model || state.settings?.model || 'gpt-6.3-astra';
     const run = {
       run_id: id, conv_id: c.conv_id, workspace, project_name: c.project_name, role,
       label: opts.label || role, mode: opts.mode, phase: c.phase, task_tier: c.task_tier,
-      model: opts.model || state.settings?.model || 'gpt-6.3-astra', effort: opts.effort || 'high',
+      model, effort: opts.effort ?? inheritedEffort(state.settings, effortCategory(role, opts.mode), model),
       service_tier: opts['service-tier'] || 'default', adversarial: !!opts.adversarial,
       worktree: !!opts.worktree, worktree_path: null, status: 'running', started_at: now(),
       finished_at: null, duration_s: null, exit_code: null, runner_pid: process.pid, child_pid: null,

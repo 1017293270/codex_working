@@ -2,17 +2,18 @@
 name: astra-architect
 description: >-
   100% self-contained, zero-ceremony Top-Tier Architect orchestration workflow
-  with built-in run-astra.mjs runner and clean Claude-Desktop-style
+  with built-in run-astra.mjs runner and frosted-glass Apple/Claude-Desktop-style
   "Codex 工作台" Sidecar UI showing Gemini's prompt, Codex's live streaming
-  output details, and an interactive Codex model picker. Antigravity leads
+  output details, interactive Codex model picker, and a dedicated per-role
+  reasoning effort settings view (execute/review/plan/resume/debug). Antigravity leads
   architecture/product/visual craft, delegates execution & parallel lanes to
   Codex, enforces anti-rabbit-hole guardrails, and offers opt-in independent
   Codex cross-validation (asking the user rather than forcing automatic review).
 ---
 
-# Codex 工作台 v2.3 · 顶级架构师 × Codex 并行开发与按需审查工作流
+# Codex 工作台 v2.4 · 顶级架构师 × Codex 并行开发与按需审查工作流
 
-> **核心理念**：**完全独立自包含、零多余仪式感、审核权交给用户**。内置 `scripts/run-astra.mjs` 直调本机 `codex` CLI，配套右侧极简 [Codex 工作台](sidecar://astra-architect/architect-workbench/)——支持在顶栏直接切换 Codex 模型，并用紧凑小列表 + 超大阅读区毫秒级流式展示 **Codex 输出详情**、**Gemini 发给它的完整提示词** 与 **实时过程流**。其余汇报、沟通、方案拍板与是否开启审查由 Antigravity 在左侧聊天里自然与用户确认。
+> **核心理念**：**完全独立自包含、零多余仪式感、审核权交给用户**。内置 `scripts/run-astra.mjs` 直调本机 `codex` CLI，配套右侧毛玻璃质感 [Codex 工作台](sidecar://astra-architect/architect-workbench/)——支持顶栏快速切换 Codex 模型、独立「模型与思考强度」配置页按场景（开发/审查/方案/修改/排查）自定义思考强度，并用紧凑小列表 + 超大阅读区毫秒级流式展示 **Codex 输出详情**、**Gemini 发给它的完整提示词** 与 **实时过程流**。其余汇报、沟通、方案拍板与是否开启审查由 Antigravity 在左侧聊天里自然与用户确认。
 
 ---
 
@@ -27,14 +28,14 @@ description: >-
 
 ## 2. 任务分级与算力路由（按复杂度自然匹配，不杀鸡用牛刀）
 
-默认省略 `--model` 让 `run-astra.mjs` 自动采用用户在右侧 [Codex 工作台](sidecar://astra-architect/architect-workbench/) 顶栏选定的模型（未选时默认 `gpt-6.3-astra`）；每次显式传入匹配的 `--effort`（默认 `high`，防止日常任务无脑 `max` 过度发散）：
+默认同时省略 `--model` 与 `--effort`，让 `run-astra.mjs` 自动采用用户在右侧 [Codex 工作台](sidecar://astra-architect/architect-workbench/) 选定的模型（未选时默认 `gpt-6.3-astra`）以及在独立「模型与思考强度」配置页里为对应场景设定的思考强度（开发 `execute` / 审查 `review` / 方案 `plan` / 修改 `resume` / 排查 `debug`，未配置时默认 `high`）；仅当用户当轮明确指定临时强度或模型时，再显式传 `--effort` / `--model` 单次覆盖：
 
-| 级别 | 判定标准 | 执行方式 | 事后独立审查（默认先问用户） | `--effort` |
+| 级别 | 判定标准 | 执行方式 | 事后独立审查（默认先问用户） | 思考强度来源 |
 | :--- | :--- | :--- | :--- | :--- |
 | **T0 · 极轻直出** | 纯问答/文档/独立生图；或 **1–3 行**文案/配置/注释修改 | Antigravity 直接完成 | 无需 | — |
-| **T1 · 轻量直派** | 目标明确、单模块/局部改动、低风险 | 1 路 Codex `execute`（`--prompt` 1 轮直达） | 无需（Architect 直接看 diff） | `medium` 或 `high` |
-| **T2 · 标准开发** | 常规功能开发、跨文件改动、UI 落地（按需生图 `--image`） | 按需先 1 轮只读方案讨论 → 1 路或 2 路并行 `execute` | **可选**：完工汇报后问用户要不要拉 1 路独立审查 | 讨论/开发/审查 `high` |
-| **T3 · 高危攻坚** | 并发/事务/锁/安全/迁移、大型多模块、复杂疑难 Bug | 按需方案共创/双盲对撞 → **2–4 路并行开发**（优先 `--worktree`） | **可选（推荐询问）**：完工汇报后问用户要不要拉 2 路并行交叉审查（可靠性审查 + 需求核对） | 开发 `high`/`xhigh`；审查 `xhigh`/`max` |
+| **T1 · 轻量直派** | 目标明确、单模块/局部改动、低风险 | 1 路 Codex `execute`（`--prompt` 1 轮直达） | 无需（Architect 直接看 diff） | 省略 `--effort` 自动按场景读取（默认 `high`） |
+| **T2 · 标准开发** | 常规功能开发、跨文件改动、UI 落地（按需生图 `--image`） | 按需先 1 轮只读方案讨论 → 1 路或 2 路并行 `execute` | **可选**：完工汇报后问用户要不要拉 1 路独立审查 | 省略 `--effort` 自动读取开发/方案/审查各自配置 |
+| **T3 · 高危攻坚** | 并发/事务/锁/安全/迁移、大型多模块、复杂疑难 Bug | 按需方案共创/双盲对撞 → **2–4 路并行开发**（优先 `--worktree`） | **可选（推荐询问）**：完工汇报后问用户要不要拉 2 路并行交叉审查（可靠性审查 + 需求核对） | 省略 `--effort` 自动读取配置（用户显式指定时可传 `--effort` 覆盖） |
 
 ---
 
@@ -43,7 +44,7 @@ description: >-
 内置运行器字面量绝对路径（禁止 `$VAR`、`$(...)`、`&&`、`;`、`|` 拼接）：
 `node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs`
 
-- **一条命令直达，自动采用工作台所选模型**：每次调用只需带上 `--conv-id "conv-<Conversation ID>"`、`--role`、`--label "<简短中文任务名>"`、`--effort <level>`，**默认省略 `--model`**（自动读取你在工作台顶栏选定的模型；仅当用户当轮口头指定其他模型时再显式传 `--model`）。系统会自动把 **Gemini 提示词**、**毫秒级实时流过程** 和 **Codex 最终输出** 同步到右侧工作台。
+- **一条命令直达，自动采用工作台所选模型与场景思考强度**：每次调用只需带上 `--conv-id "conv-<Conversation ID>"`、`--role`、`--label "<简短中文任务名>"`，**默认同时省略 `--model` 与 `--effort`**（自动读取你在工作台顶栏选定的模型，以及独立「模型与思考强度」配置页里为当前 `--role` 所属场景设置的强度；仅当用户当轮口头临时指定其他模型或强度时，再显式传 `--model` / `--effort` 单次覆盖）。系统会自动把 **Gemini 提示词**、**毫秒级实时流过程** 和 **Codex 最终输出** 同步到右侧工作台。
 - **方案共创讨论（按需）**：复杂任务动工前，Antigravity 先出初版草案与疑问，直接跑 1 轮严格只读 `run-astra.mjs review --role plan --label "方案讨论"`（最多 2–3 轮，严禁用可写的 `resume` 做纯讨论）。
 - **视觉与生图锚定（UI 任务按需）**：先用 `image-generator` 生成视觉参考图并亲自 `read_file` 审图，直接用 `--image <abs_path>` 传给前端 Codex 落地；完工后按需用浏览器实拍验收。
 - **多 Agent 并行开发（可拆分时积极使用）**：先冻结共享接口契约与互不重叠的文件所有权（共享路由/`package.json`/锁文件留给收口合并步），同一回合并行发出 2–4 路 `run-astra.mjs execute`（Git 仓库优先 `--worktree` 隔离），可同步并行调 `image-generator` / `research` / `browser`；完工后统一集成测试并用 `cleanup-worktree` 清理。
@@ -58,7 +59,7 @@ description: >-
 
 1. **`Locked Decisions` 写死**，禁止推翻架构重来。
 2. **`Non-Goals` 明确不做**，堵死过度抽象与顺手重构。
-3. **显式 `--effort` 分层**（常规 `high`，极简 `medium`，真高危才 `xhigh`/`max`）。
+3. **尊重工作台按场景配置的思考强度**（默认省略 `--effort` 自动按开发/审查/方案/修改/排查读取配置，未配置时默认 `high`；若所选模型不支持已配档位会自动安全降档）。
 4. **2–3 次卡点硬熔断**（遇环境缺失/歧义立即停手回报 `STATUS: BLOCKED`）。
 5. **严禁静默降级**：本机 `codex` 认证或模型异常先跑 `run-astra.mjs doctor` 定位并如实告知用户；触发安全过滤器误杀时改为防御性工程措辞重发。
 

@@ -345,6 +345,119 @@ test('explicit model overrides the saved selection once and invalid selections l
   }
 });
 
+test('set-effort persists sparse overrides, updates one category and resets without losing settings', t => {
+  const f = fixture(t);
+  const defaults = { execute: 'high', review: 'high', plan: 'high', resume: 'high', debug: 'high' };
+  const set = (category, effort) => JSON.parse(f.cli(['set-effort', '--category', category, '--effort', effort]).stdout);
+  assert.deepEqual(set('plan', 'low'), { ok: true, category: 'plan', effort: 'low', efforts: { ...defaults, plan: 'low' } });
+  assert.equal(f.data().version, 1);
+  assert.deepEqual(f.data().conversations, {});
+  f.cli(['set-model', '--model', 'saved']);
+  const state = f.data();
+  state.settings.extra = 'keep';
+  fs.writeFileSync(f.stateFile, JSON.stringify(state));
+  set('review', 'medium');
+  assert.deepEqual(set('plan', 'ultra'), { ok: true, category: 'plan', effort: 'ultra',
+    efforts: { ...defaults, plan: 'ultra', review: 'medium' } });
+  assert.deepEqual(f.data().settings, { model: 'saved', extra: 'keep', efforts: { plan: 'ultra', review: 'medium' } });
+  assert.deepEqual(JSON.parse(f.cli(['set-effort', '--reset']).stdout), { ok: true, reset: true, efforts: defaults });
+  assert.deepEqual(f.data().settings, { model: 'saved', extra: 'keep' });
+  assert.equal(f.data().revision, state.revision + 3);
+});
+
+test('set-effort rejects incomplete, conflicting and unknown options before writing', t => {
+  const f = fixture(t);
+  f.cli(['set-model', '--model', 'saved']);
+  const before = read(f.stateFile);
+  const pair = ['--category', 'execute', '--effort', 'high'];
+  for (const args of [
+    [], ['--category', 'plan'], ['--effort', 'low'], ['--reset', '--category', 'debug'],
+    ['--reset', '--effort', 'medium'], ['--reset', ...pair], ['--reset', ...conv], [...pair, f.workspace],
+    ['--category', '__proto__', '--effort', 'high'], ['--category', 'execute', '--effort', 'invalid'],
+    [...pair, '--category', 'review'], ['--reset', '--model', 'x'],
+  ]) f.cli(['set-effort', ...args], 2);
+  assert.equal(read(f.stateFile), before);
+  assert.deepEqual(fs.readdirSync(f.env.ASTRA_STATE_DIR), ['workbench-state.json']);
+});
+
+test('roles select the saved effort for every category and override mode defaults', t => {
+  const f = fixture(t);
+  const efforts = { execute: 'low', review: 'medium', plan: 'xhigh', resume: 'max', debug: 'ultra' };
+  for (const [category, effort] of Object.entries(efforts)) {
+    f.cli(['set-effort', '--category', category, '--effort', effort]);
+  }
+  for (const [mode, role, category] of [
+    ['execute', 'execute', 'execute'], ['execute', 'lane', 'execute'], ['execute', 'integrator', 'execute'],
+    ['execute', 'review-redteam', 'review'], ['execute', 'review-contract', 'review'], ['review', null, 'review'],
+    ['execute', 'plan', 'plan'], ['execute', 'plan-minimal', 'plan'], ['execute', 'plan-defensive', 'plan'],
+    ['resume', null, 'resume'], ['fork', null, 'resume'], ['execute', 'resume', 'resume'],
+    ['execute', 'bug-forensics', 'debug'], ['review', 'lane', 'execute'], ['fork', 'plan', 'plan'],
+  ]) {
+    const session = ['resume', 'fork'].includes(mode) ? ['--session', 'original'] : [];
+    f.cli([mode, f.workspace, ...conv, '--prompt', 'test', ...session, ...(role ? ['--role', role] : [])]);
+    assert.equal(f.last().effort, efforts[category], role || mode);
+    assert.ok(f.trace().args.includes('model_reasoning_effort=' + efforts[category]));
+  }
+  assert.deepEqual(f.data().settings, { efforts });
+});
+
+test('only inherited efforts adapt to the target model and explicit overrides are one-off', t => {
+  const f = fixture(t);
+  f.cli(['set-model', '--model', 'saved']);
+  f.cli(['set-effort', '--category', 'execute', '--effort', 'ultra']);
+  const settings = f.data().settings;
+  const cache = path.join(f.env.CODEX_HOME, 'models_cache.json');
+  fs.writeFileSync(cache, JSON.stringify({ models: [
+    { slug: 'saved', supported_reasoning_levels: [{ effort: 'max' }, { effort: 'medium' }] },
+    { slug: 'limited', supported_reasoning_levels: [{ effort: 'xhigh' }, { effort: 'low' }] },
+    { slug: 'full', supported_reasoning_levels: [{ effort: 'ultra' }] },
+  ] }));
+  const adjusted = f.cli(f.run);
+  assert.match(adjusted.stderr, /saved.*ultra.*max/);
+  assert.equal(f.last().effort, 'max');
+  assert.ok(f.trace().args.includes('model_reasoning_effort=max'));
+  f.cli([...f.run, '--model', 'limited']);
+  assert.equal(f.last().effort, 'xhigh');
+  for (const effort of ['low', 'ultra']) {
+    const result = f.cli([...f.run, '--effort', effort]);
+    assert.doesNotMatch(result.stderr, /does not support/);
+    assert.equal(f.last().effort, effort);
+    assert.ok(f.trace().args.includes('model_reasoning_effort=' + effort));
+  }
+  for (const model of ['full', 'unknown']) {
+    f.cli([...f.run, '--model', model]);
+    assert.equal(f.last().effort, 'ultra');
+  }
+  assert.deepEqual(f.data().settings, settings);
+  f.cli(['set-effort', '--category', 'execute', '--effort', 'low']);
+  f.cli(f.run);
+  assert.equal(f.last().effort, 'medium');
+  assert.equal(f.data().settings.efforts.execute, 'low');
+});
+
+test('missing or malformed model data leaves inherited effort intact and invalid overrides default to high', t => {
+  const f = fixture(t);
+  const cache = path.join(f.env.CODEX_HOME, 'models_cache.json');
+  f.cli(['set-effort', '--category', 'execute', '--effort', 'ultra']);
+  for (const data of [null, '{', '{"models":{}}', '{"models":[{"slug":"gpt-6.3-astra","supported_reasoning_levels":[]}]}']) {
+    if (data) fs.writeFileSync(cache, data);
+    f.cli(f.run);
+    assert.equal(f.last().effort, 'ultra');
+  }
+  fs.writeFileSync(cache, JSON.stringify({ models: [
+    { slug: 'gpt-6.3-astra', supported_reasoning_levels: [{ effort: 'low' }] },
+  ] }));
+  const state = f.data();
+  state.settings.efforts.execute = 'invalid';
+  fs.writeFileSync(f.stateFile, JSON.stringify(state));
+  f.cli(f.run);
+  assert.equal(f.last().effort, 'high');
+  assert.deepEqual(f.data().settings, state.settings);
+  f.cli(['set-effort', '--reset']);
+  f.cli(f.run);
+  assert.equal(f.last().effort, 'high');
+});
+
 test('config isolation preserves custom providers and proxy preference, supports older CLIs', t => {
   const f = fixture(t);
   const config = path.join(f.env.CODEX_HOME, 'config.toml');
@@ -447,7 +560,7 @@ test('rejects bad options and invalid attachments before invoking Codex or chang
   const f = fixture(t);
   for (const args of [
     ['execute', f.workspace, '--prompt', 'hello'], ['resume', f.workspace, ...conv],
-    ['fork', f.workspace, ...conv], [...f.run, '--tier', 'T4'], [...f.run, '--effort', 'low'],
+    ['fork', f.workspace, ...conv], [...f.run, '--tier', 'T4'], [...f.run, '--effort', 'invalid'],
     [...f.run, '--image', 'missing.png'], [...f.run, '--image', f.workspace],
     ['add-note', ...conv, '--status', 'other', '--summary', 'x'],
     ['set-phase', ...conv, '--phase', 'unknown'], ['set-phase', '--conv-id', '__proto__'],
