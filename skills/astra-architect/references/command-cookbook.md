@@ -65,6 +65,9 @@ node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs re
 ```bash
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs resume /abs/path/to/workspace /abs/path/to/artifact_dir/scratch/fix_r1.md --session <executor_session_id> --conv-id "conv-<Conversation ID>" --role resume --label "定点修改"
 
+# 查看当前生效配置（默认/分场景模型、速度、思考强度）与手机预览地址
+node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs show-config
+
 # CLI 手动切换默认/分场景模型、响应速度与思考强度（与工作台双向同步）
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-model --model gpt-6.3-astra
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-model --category resume --model gpt-6.2-sol
@@ -73,6 +76,9 @@ node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs se
 # CLI 按场景配置思考强度（category: execute|review|plan|resume|debug，effort: low|medium|high|xhigh|max|ultra）
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-effort --category review --effort xhigh
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs set-effort --reset
+
+# 若纯 CLI Remote Control（未开桌面 App）需要临时拉起手机预览服务
+ASTRA_WORKBENCH_STANDALONE=1 ASTRA_WORKBENCH_PORT=18790 node <USER_HOME>/.gemini/config/plugins/astra-architect/sidecars/architect-workbench/server.mjs
 
 node <USER_HOME>/.gemini/config/plugins/astra-architect/scripts/run-astra.mjs doctor
 ```

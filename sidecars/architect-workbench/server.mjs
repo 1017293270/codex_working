@@ -1,5 +1,6 @@
 import childProcess from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -397,7 +398,7 @@ function select(state, { conv, workspace }, all = false) {
   return { selected, conversations };
 }
 
-function board(state, params, stateDir) {
+function board(state, params, stateDir, mobile_url) {
   const all = params.all === "1" || params.all === "true";
   const { selected, conversations } = select(state, params, all);
   const counts = new Map(conversations.map(c => [c.conv_id, { running_count: 0, total_runs: 0 }]));
@@ -428,7 +429,7 @@ function board(state, params, stateDir) {
   const { input, cached } = token_stats;
   token_stats.cache_hit_rate = input > 0 ? Math.min(100, Math.max(0, Math.round((cached / input) * 100))) : 0;
   return {
-    ok: true, version: 1, now: now(), selected_conv_id: selected?.conv_id || "",
+    ok: true, version: 1, now: now(), mobile_url, selected_conv_id: selected?.conv_id || "",
     selected_model: state.settings?.model || "", efforts: effortSettings(state).efforts, ...modelSettings(state),
     conversations: conversations.map(c => ({ ...pick(c, convFields), ...counts.get(c.conv_id) })),
     conversation: selected ? { ...pick(selected, convFields), arbitration: arbitration(selected),
@@ -1240,24 +1241,29 @@ export function createWorkbenchApi({
   htmlPath = path.join(here, "index.html"),
   pluginRoot = path.resolve(here, "../.."),
   fetchImpl, curlFallback = args => execFileAsync("curl", args),
-  applyUpdate = installFromRemote, onUpdated,
+  applyUpdate = installFromRemote, onUpdated, getMobileUrl = () => "",
 } = {}) {
   const file = path.join(stateDir, "workbench-state.json");
   const network = { fetchImpl: fetchImpl === undefined ? globalThis.fetch : fetchImpl };
   if (fetchImpl === undefined && process.platform !== "win32") network.curlFallback = curlFallback;
-  return {
+  const mobileUrl = () => api.mobileUrl || getMobileUrl();
+  const api = {
+    stateDir, mobileUrl: "",
     readHtml() {
       try { return fs.readFileSync(htmlPath, "utf8"); }
       catch { return "<!doctype html><meta charset=utf-8><title>Astra</title><p>工作台加载中…</p>"; }
     },
-    healthz: () => ({ ok: true, version: "1.0.0", service: "astra-architect-workbench" }),
+    healthz() {
+      const mobile_url = mobileUrl();
+      return { ok: true, version: "1.0.0", service: "astra-architect-workbench", ...(mobile_url && { mobile_url }) };
+    },
     updateCheck: data => updateCheck(pluginRoot, network, data?.force),
     update: () => updatePlugin(pluginRoot, network, applyUpdate, onUpdated),
     models: () => getModels(readState(file)),
     model: (data = {}) => setModel(file, data),
     settings: () => getSettings(readState(file)),
     saveSettings: data => saveSettings(file, data),
-    board: (data = {}) => board(readState(file), data, stateDir),
+    board: (data = {}) => board(readState(file), data, stateDir, mobileUrl()),
     run: (data = {}) => detail(file, data, stateDir),
     compare: (data = {}) => compare(readState(file), data, stateDir),
     diff: (data = {}) => gitDiff(readState(file), data),
@@ -1266,6 +1272,7 @@ export function createWorkbenchApi({
     stop: (data = {}) => stop(file, data),
     stopAll: data => stopAll(file, data),
   };
+  return api;
 }
 
 function routes(api) {
@@ -1285,6 +1292,16 @@ function routes(api) {
   return handlers;
 }
 
+function validPostOrigin({ headers, socket }) {
+  const { origin } = headers;
+  if (origin === undefined) return true;
+  const port = socket?.localPort;
+  if (port && (origin === "http://127.0.0.1:" + port || origin === "http://localhost:" + port)) return true;
+  if (headers["x-astra-client"] !== "workbench") return false;
+  return origin === "https://antigravity.google.com" || origin === "https://antigravity.google" ||
+    (origin === "null" && headers["sec-fetch-site"] !== "cross-site");
+}
+
 export function createStandaloneHandler(api) {
   const handlers = routes(api);
   return async (req, res) => {
@@ -1301,13 +1318,13 @@ export function createStandaloneHandler(api) {
       if (req.method === "GET" && url.pathname === "/preload.js") {
         return send({ contentType: "application/javascript", body: "window.sidecar = window.sidecar || null;" });
       }
+      if (req.method === "GET" && url.pathname === "/favicon.ico") {
+        return send({ status: 204, contentType: "image/x-icon", body: "" });
+      }
+      if (req.method === "POST" && !validPostOrigin(req)) return send(failure(403, "Invalid origin"));
       const route = handlers.get(url.pathname);
       if (!route) return send(failure(404, "Not found"));
       if (route.method !== req.method) return send(failure(405, "Method not allowed"));
-      if (req.method === "POST" && req.headers.origin &&
-          !["http://127.0.0.1:", "http://localhost:"].some(prefix => req.headers.origin === prefix + req.socket.localPort)) {
-        return send(failure(403, "Invalid origin"));
-      }
       let body = "";
       req.setEncoding("utf8");
       for await (const chunk of req) {
@@ -1327,6 +1344,64 @@ export function createStandaloneHandler(api) {
   };
 }
 
+function publishMobileBridge(server, stateDir, url, port) {
+  fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  const file = path.join(stateDir, "mobile-bridge.json");
+  const temp = file + "." + randomUUID();
+  try {
+    const record = { url, port, pid: process.pid, updated_at: now() };
+    fs.writeFileSync(temp, JSON.stringify(record) + "\n", { flag: "wx", mode: 0o600 });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+
+  function cleanup() {
+    const record = withFile(file, fd => JSON.parse(fs.readFileSync(fd, "utf8")), null);
+    if (record?.pid !== process.pid || record.port !== port) return;
+    try { fs.unlinkSync(file); } catch { /* The state directory may already be gone. */ }
+  }
+  process.once("exit", cleanup);
+  server.once("close", () => {
+    process.off("exit", cleanup);
+    cleanup();
+  });
+}
+
+export async function startMobileBridge(api, {
+  stateDir = api.stateDir,
+  preferredPort = Number(process.env.ASTRA_MOBILE_PORT || process.env.ASTRA_WORKBENCH_PORT || 18790),
+  onPort,
+} = {}) {
+  if (!Number.isInteger(preferredPort) || preferredPort < 0 || preferredPort > 65535) preferredPort = 18790;
+  const server = createServer(createStandaloneHandler(api));
+  let port = preferredPort;
+  for (;;) {
+    try {
+      server.listen(port, "127.0.0.1");
+      await once(server, "listening");
+      break;
+    } catch (err) {
+      if (port === 0) {
+        console.warn("[workbench] mobile bridge unavailable: " + (err.code || err.message));
+        return null;
+      }
+      port = port < Math.min(preferredPort + 9, 65535) ? port + 1 : 0;
+    }
+  }
+
+  port = server.address().port;
+  const url = "http://localhost:" + port;
+  api.mobileUrl = url;
+  server.once("close", () => {
+    if (api.mobileUrl === url) api.mobileUrl = "";
+  });
+  try { publishMobileBridge(server, stateDir, url, port); }
+  catch (err) { console.warn("[workbench] could not publish mobile bridge: " + (err.code || err.message)); }
+  onPort?.(port);
+  return server;
+}
+
 async function start() {
   const env = process.env;
   if (env.ANTIGRAVITY_LS_ADDRESS && env.ANTIGRAVITY_CSRF_TOKEN && env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
@@ -1342,11 +1417,17 @@ async function start() {
       headers: { "Cache-Control": "no-store" },
     }));
     for (const [pathname, { handler, method }] of routes(api)) app.api(pathname, handler, method);
+    if (env.ASTRA_MOBILE_BRIDGE !== "0") {
+      const bridge = await startMobileBridge(api);
+      bridge?.unref(); // The desktop sidecar owns the process lifetime.
+    }
     await app.run();
   } else if (env.ASTRA_WORKBENCH_STANDALONE === "1") {
-    const port = Number(env.ASTRA_WORKBENCH_PORT || env.PORT || 18790);
-    const server = createServer(createStandaloneHandler(createWorkbenchApi()));
-    server.listen(port, "127.0.0.1", () => console.log("[workbench] listening on 127.0.0.1:" + server.address().port));
+    const server = await startMobileBridge(createWorkbenchApi(), {
+      preferredPort: Number(env.ASTRA_WORKBENCH_PORT || env.PORT || 18790),
+      onPort: port => console.log("[workbench] listening on 127.0.0.1:" + port),
+    });
+    if (!server) process.exitCode = 1;
   } else {
     console.error("Antigravity environment missing. Local debugging requires ASTRA_WORKBENCH_STANDALONE=1.");
     process.exitCode = 1;

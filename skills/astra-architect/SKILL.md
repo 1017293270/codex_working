@@ -11,9 +11,9 @@ description: >-
   Codex cross-validation (asking the user rather than forcing automatic review).
 ---
 
-# Codex 工作台 v2.5 · 顶级架构师 × Codex 并行开发与按需审查工作流
+# Codex 工作台 v2.6 · 顶级架构师 × Codex 并行开发与按需审查工作流
 
-> **核心理念**：**完全独立自包含、零多余仪式感、审核权交给用户**。内置 `scripts/run-astra.mjs` 直调本机 `codex` CLI，配套右侧毛玻璃质感 [Codex 工作台](sidecar://astra-architect/architect-workbench/)——支持默认/分场景模型与响应速度切换、按场景（开发/审查/方案/修改/排查）自定义思考强度、查看代码 Diff 与多路结果对比、双层折叠美化报告，以及一键无损更新。其余汇报、沟通、方案拍板与是否开启审查由 Antigravity 在左侧聊天里自然与用户确认。
+> **核心理念**：**完全独立自包含、零多余仪式感、审核权交给用户、桌面与手机 Remote Control 全端顺畅**。内置 `scripts/run-astra.mjs` 直调本机 `codex` CLI，配套毛玻璃质感 [Codex 工作台](sidecar://astra-architect/architect-workbench/)（桌面端原生 Sidecar，手机端通过 Remote Control `http://localhost:18790` 隔离预览直达）——支持默认/分场景模型与响应速度切换、按场景（开发/审查/方案/修改/排查）自定义思考强度、查看代码 Diff 与多路结果对比、双层折叠美化报告，以及一键无损更新。其余汇报、沟通、方案拍板与是否开启审查由 Antigravity 在左侧聊天里自然与用户确认。
 
 ---
 
@@ -48,6 +48,7 @@ description: >-
 - **方案共创讨论（按需）**：复杂任务动工前，Antigravity 先出初版草案与疑问，直接跑 1 轮严格只读 `run-astra.mjs review --role plan --label "方案讨论"`（最多 2–3 轮，严禁用可写的 `resume` 做纯讨论）。
 - **视觉与生图锚定（UI 任务按需）**：先用 `image-generator` 生成视觉参考图并亲自 `read_file` 审图，直接用 `--image <abs_path>` 传给前端 Codex 落地；完工后按需用浏览器实拍验收。
 - **多 Agent 并行开发（可拆分时积极使用）**：先冻结共享接口契约与互不重叠的文件所有权（共享路由/`package.json`/锁文件留给收口合并步），同一回合并行发出 2–4 路 `run-astra.mjs execute`（Git 仓库优先 `--worktree` 隔离），可同步并行调 `image-generator` / `research` / `browser`；完工后统一集成测试并用 `cleanup-worktree` 清理。
+- **手机版 Remote Control 快捷操作**：在手机端聊天里，用户说「打开工作台」时跑 `run-astra.mjs show-config` 返回 `http://localhost:<port>/?conv=conv-<Conversation ID>` 供 App 内直接点开预览；用户口头调整模型、响应速度或各场景思考强度时，直接调用 `run-astra.mjs set-model` / `set-effort` / `set-service-tier` / `show-config` 即时生效并简洁确认。
 - **事后独立审查（先问用户，绝不强行自发）**：
   - 除非用户在需求中**已提前明确要求**「做完帮我审查 / 交叉验证」，否则开发与自测完成后，**先用人话向用户汇报改动与测试结果**，并顺手用一句话问用户：*「需要我再拉独立 Codex 做一轮代码审查（或双路交叉验证）吗？」*（高危 T3 改动可明确标注推荐，但最终由用户拍板）。
   - 一旦用户同意审查（或事先已要求）：绝不让原执行会话自审！拉起全新只读 `run-astra.mjs review`（双路正交：可靠性审查 + 需求与接口核对；审查 Prompt 用防御性工程措辞避免安全过滤器误杀）。

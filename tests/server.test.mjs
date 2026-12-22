@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import { createServer, Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createStandaloneHandler, createWorkbenchApi } from "../sidecars/architect-workbench/server.mjs";
+import { createStandaloneHandler, createWorkbenchApi, startMobileBridge } from "../sidecars/architect-workbench/server.mjs";
 
 const server = fileURLToPath(new URL("../sidecars/architect-workbench/server.mjs", import.meta.url));
 
@@ -70,10 +72,97 @@ test("health, optional page and empty board", t => {
     if (contents !== null) fs.writeFileSync(file, contents);
     const board = api.board();
     assert.equal(board.ok, true);
+    assert.equal(board.mobile_url, "");
     assert.equal(board.conversation, null);
     assert.deepEqual(board.runs, []);
     assert.equal(board.summary.total_tokens, 0);
   }
+});
+
+test("health and board read an injected mobile URL on each request", t => {
+  const { stateDir } = fixture(t);
+  let url = "http://localhost:18790";
+  const api = createWorkbenchApi({ stateDir, getMobileUrl: () => url });
+  assert.equal(api.healthz().mobile_url, url);
+  assert.equal(api.board().mobile_url, url);
+  url = "";
+  assert.equal(Object.hasOwn(api.healthz(), "mobile_url"), false);
+  assert.equal(api.board().mobile_url, "");
+});
+
+async function closeServer(listener) {
+  if (listener?.listening) await new Promise(resolve => listener.close(resolve));
+}
+
+test("mobile bridge falls back to the next loopback port, publishes it and cleans up on close", async t => {
+  const { stateDir, api, file } = fixture(t);
+  const recordFile = path.join(stateDir, "mobile-bridge.json");
+  // Reserve the target first so the test does not assume two arbitrary adjacent ports are free.
+  const target = createServer().listen(0, "127.0.0.1");
+  t.after(() => closeServer(target));
+  await once(target, "listening");
+  const port = target.address().port;
+  const busy = createServer().listen(port - 1, "127.0.0.1");
+  t.after(() => closeServer(busy));
+  try { await once(busy, "listening"); }
+  catch (err) { if (err.code !== "EADDRINUSE") throw err; }
+  await closeServer(target);
+
+  let reported;
+  const bridge = await startMobileBridge(api, { stateDir, preferredPort: port - 1, onPort: p => { reported = p; } });
+  t.after(() => closeServer(bridge));
+  assert.equal(bridge.address().address, "127.0.0.1");
+  assert.equal(bridge.address().port, port);
+  assert.equal(reported, port);
+  const url = "http://localhost:" + port;
+  const record = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+  assert.ok(Number.isSafeInteger(record.updated_at) && record.updated_at > 0);
+  assert.deepEqual(record, { url, port, pid: process.pid, updated_at: record.updated_at });
+  if (process.platform !== "win32") assert.equal(fs.statSync(recordFile).mode & 0o777, 0o600);
+  assert.equal(api.board().mobile_url, url);
+  assert.equal(api.healthz().mobile_url, url);
+  for (const route of ["/api/board", "/healthz"]) {
+    const response = await fetch("http://127.0.0.1:" + port + route);
+    assert.equal((await response.json()).mobile_url, url);
+  }
+  await closeServer(bridge);
+  assert.equal(fs.existsSync(recordFile), false);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(api.board().mobile_url, "");
+  assert.equal(Object.hasOwn(api.healthz(), "mobile_url"), false);
+});
+
+test("mobile bridge cleanup preserves a replacement record owned by another PID", async t => {
+  const { stateDir, api } = fixture(t);
+  const bridge = await startMobileBridge(api, { preferredPort: 0 });
+  t.after(() => closeServer(bridge));
+  const file = path.join(stateDir, "mobile-bridge.json");
+  const replacement = { ...JSON.parse(fs.readFileSync(file, "utf8")), pid: process.pid + 1 };
+  fs.writeFileSync(file, JSON.stringify(replacement));
+  await closeServer(bridge);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), replacement);
+});
+
+test("mobile bridge exhausts bounded loopback retries without failing the desktop API", async t => {
+  const { stateDir, api } = fixture(t);
+  const attempts = [];
+  t.mock.method(Server.prototype, "listen", function (port, host) {
+    attempts.push({ port, host });
+    queueMicrotask(() => this.emit("error", Object.assign(new Error("busy"), { code: "EADDRINUSE" })));
+    return this;
+  });
+  const warn = t.mock.method(console, "warn", () => {});
+  for (const [preferredPort, ports] of [
+    [-1, [...Array.from({ length: 10 }, (_, i) => 18790 + i), 0]],
+    [65534, [65534, 65535, 0]],
+  ]) {
+    assert.equal(await startMobileBridge(api, { preferredPort }), null);
+    assert.deepEqual(attempts.splice(0), ports.map(port => ({ port, host: "127.0.0.1" })));
+    assert.equal(api.board().mobile_url, "");
+    assert.equal(Object.hasOwn(api.healthz(), "mobile_url"), false);
+    assert.equal(fs.existsSync(path.join(stateDir, "mobile-bridge.json")), false);
+  }
+  assert.equal(warn.mock.callCount(), 2);
 });
 
 function modelFixture(t) {
@@ -181,6 +270,44 @@ function standaloneRequest(api) {
     return JSON.parse(result);
   };
 }
+
+test("standalone favicon and POST origin checks cover loopback and isolated previews", async t => {
+  const handler = createStandaloneHandler({ model: () => ({ ok: true }) });
+  const listener = createServer(handler).listen(0, "127.0.0.1");
+  t.after(() => closeServer(listener));
+  await once(listener, "listening");
+  const port = listener.address().port;
+  const base = "http://127.0.0.1:" + port;
+  const icon = await fetch(base + "/favicon.ico");
+  assert.equal(icon.status, 204);
+  assert.equal(await icon.text(), "");
+
+  const client = { "X-Astra-Client": "workbench" };
+  const crossSite = { ...client, "Sec-Fetch-Site": "cross-site" };
+  async function post(status, headers) {
+    const response = await fetch(base + "/api/model", { method: "POST", headers, body: "{}" });
+    assert.equal(response.status, status, JSON.stringify(headers));
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+    assert.deepEqual(await response.json(), status === 200 ? { ok: true } : { ok: false, error: "Invalid origin" });
+  }
+  await post(200, {});
+  await post(200, { Origin: base });
+  await post(200, { Origin: "http://localhost:" + port });
+  await post(403, { Origin: "http://localhost:" + (port - 1), ...client });
+  await post(403, { Origin: "null" });
+  await post(403, { Origin: "null", "X-Astra-Client": "other" });
+  await post(200, { Origin: "null", ...client });
+  await post(403, { Origin: "null", ...crossSite });
+  for (const Origin of ["https://antigravity.google.com", "https://antigravity.google"]) {
+    await post(403, { Origin });
+    await post(200, { Origin, ...client });
+    await post(200, { Origin, ...crossSite });
+  }
+  for (const Origin of ["https://evil.example", "https://antigravity.google.com.evil.example"]) {
+    await post(403, { Origin });
+    await post(403, { Origin, ...client });
+  }
+});
 
 test("standalone routes expose GET settings and POST save-settings on distinct paths", async t => {
   const { api, file } = modelFixture(t);

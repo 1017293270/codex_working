@@ -312,6 +312,68 @@ test('a competing review output created after launch is never overwritten', asyn
   assert.match(read(f.last().output_file), /APPROVE_WITH_NOTES/);
 });
 
+test('show-config needs no arguments and leaves a missing state directory untouched', t => {
+  const f = fixture(t);
+  f.env.ASTRA_STATE_DIR = path.join(f.tmp, 'missing');
+  const defaults = {
+    ok: true, model: 'gpt-6.3-astra', service_tier: 'default',
+    efforts: { execute: 'high', review: 'high', plan: 'high', resume: 'high', debug: 'high' },
+    models_by_category: {}, mobile_url: '', mobile_bridge_alive: false,
+  };
+  const { stdout, stderr } = f.cli(['show-config']);
+  assert.equal(stdout, JSON.stringify(defaults) + '\n');
+  assert.equal(stderr, '');
+  for (const args of [conv, ['--model', 'x'], [f.workspace]]) f.cli(['show-config', ...args], 2);
+  assert.equal(fs.existsSync(f.env.ASTRA_STATE_DIR), false);
+  assert.equal(fs.existsSync(f.env.TRACE), false);
+});
+
+test('show-config reads saved settings without acquiring a lock or changing state', t => {
+  const f = fixture(t);
+  const settings = { model: 'global-v2', service_tier: 'priority',
+    efforts: { plan: 'low', debug: 'ultra', review: 'unknown', extra: 'max' },
+    models_by_category: { execute: 'worker', plan: 'planner', review: 'bad/model', other: 'ignored' } };
+  const state = JSON.stringify({ version: 1, revision: 8, settings, runs: {}, conversations: {} });
+  const owner = JSON.stringify({ pid: process.pid, token: 'writer' });
+  fs.writeFileSync(f.stateFile, state);
+  fs.writeFileSync(f.stateFile + '.lock', owner);
+  assert.deepEqual(JSON.parse(f.cli(['show-config']).stdout), {
+    ok: true, model: 'global-v2', service_tier: 'priority',
+    efforts: { execute: 'high', review: 'high', plan: 'low', resume: 'high', debug: 'ultra' },
+    models_by_category: { execute: 'worker', plan: 'planner' }, mobile_url: '', mobile_bridge_alive: false,
+  });
+  assert.equal(read(f.stateFile), state);
+  assert.equal(read(f.stateFile + '.lock'), owner);
+});
+
+test('show-config reports only a valid localhost URL with a live bridge PID', t => {
+  const f = fixture(t);
+  const file = path.join(f.env.ASTRA_STATE_DIR, 'mobile-bridge.json');
+  const bridge = { url: 'http://localhost:18790', port: 18790, pid: process.pid, updated_at: 123 };
+  function checkBridge(record, alive) {
+    const raw = typeof record === 'string' ? record : JSON.stringify(record);
+    fs.writeFileSync(file, raw);
+    const config = JSON.parse(f.cli(['show-config']).stdout);
+    assert.equal(config.mobile_bridge_alive, alive);
+    assert.equal(config.mobile_url, alive ? bridge.url : '');
+    assert.equal(read(file), raw);
+  }
+  checkBridge(bridge, true);
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  assert.throws(() => process.kill(dead, 0), { code: 'ESRCH' });
+  for (const pid of [dead, 1, -1, 1.5, String(process.pid)]) checkBridge({ ...bridge, pid }, false);
+  checkBridge('{bad', false);
+  checkBridge({ ...bridge, url: 'https://evil.example' }, false);
+  checkBridge({ ...bridge, port: 18791 }, false);
+  const hook = `process.kill = (pid, signal) => {
+    if (pid !== ${process.pid} || signal !== 0) throw new Error('unexpected PID probe');
+    throw Object.assign(new Error('denied'), { code: 'EPERM' });
+  };`;
+  f.env.NODE_OPTIONS = '--import=data:text/javascript,' + encodeURIComponent(hook);
+  checkBridge(bridge, true);
+  assert.deepEqual(fs.readdirSync(f.env.ASTRA_STATE_DIR), ['mobile-bridge.json']);
+});
+
 test('set-model supplies the default model to all four modes across state updates', t => {
   const f = fixture(t);
   const model = 'Astra_test-2.1';

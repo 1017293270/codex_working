@@ -26,6 +26,7 @@ const roles = ['plan', 'plan-minimal', 'plan-defensive', 'execute', 'lane', 'int
 const EFFORT_CATEGORIES = ['execute', 'review', 'plan', 'resume', 'debug'];
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const DEFAULT_EFFORTS = Object.fromEntries(EFFORT_CATEGORIES.map(key => [key, 'high']));
+const DEFAULT_MODEL = 'gpt-6.3-astra';
 const validModel = model => typeof model === 'string' && /^[a-zA-Z0-9._-]{1,80}$/.test(model);
 const enums = {
   role: roles, tier: ['T1', 'T2', 'T3'], phase: ['plan', 'visual', 'execute', 'validate', 'arbitrate'],
@@ -44,13 +45,13 @@ function parse([mode, ...args]) {
     execute: 'worktree', review: 'adversarial base', resume: 'session', fork: 'session',
     'set-model': 'model category reset', 'set-effort': 'category effort reset', 'set-service-tier': 'service-tier',
     'set-phase': 'workspace title tier phase', 'add-image': 'workspace path label',
-    'add-note': 'workspace status summary', 'cleanup-worktree': 'delete-branch force', doctor: '',
+    'add-note': 'workspace status summary', 'cleanup-worktree': 'delete-branch force', doctor: '', 'show-config': '',
   };
   check(Object.hasOwn(flags, mode), 'Usage: run-astra.mjs <' + Object.keys(flags).join('|') + '> ...');
   const allowed = flags[mode].split(' ');
   if (run) allowed.push(...'prompt output role label phase tier model effort service-tier image no-isolate verbose'.split(' '));
   const setting = ['set-model', 'set-effort', 'set-service-tier'].includes(mode);
-  if (!setting && !['doctor', 'cleanup-worktree'].includes(mode)) allowed.push('conv-id');
+  if (!setting && !['doctor', 'show-config', 'cleanup-worktree'].includes(mode)) allowed.push('conv-id');
   const opts = { mode, files: [], image: [] };
   while (args.length) {
     const arg = args.shift();
@@ -214,6 +215,57 @@ function registerImage(c, file, label = path.basename(file)) {
   return image;
 }
 
+function categoryModels(settings) {
+  const models = {};
+  for (const key of EFFORT_CATEGORIES) {
+    const value = validCategoryModel(settings, key);
+    if (value) models[key] = value;
+  }
+  return models;
+}
+
+function configuredEfforts(settings) {
+  const efforts = { ...DEFAULT_EFFORTS };
+  for (const key of EFFORT_CATEGORIES) {
+    const value = settings?.efforts?.[key];
+    if (EFFORT_LEVELS.includes(value)) efforts[key] = value;
+  }
+  return efforts;
+}
+
+function serviceTier(settings) {
+  return enums['service-tier'].includes(settings?.service_tier) ? settings.service_tier : 'default';
+}
+
+function liveMobileUrl() {
+  let bridge;
+  try { bridge = JSON.parse(fs.readFileSync(path.join(stateDir, 'mobile-bridge.json'), 'utf8')); }
+  catch { return ''; }
+  const { pid, url, port } = bridge ?? {};
+  if (!Number.isSafeInteger(pid) || pid <= 1 || typeof url !== 'string') return '';
+  const match = /^http:\/\/localhost:([1-9]\d{0,4})$/.exec(url);
+  if (!match || Number(match[1]) > 65535 || (port !== undefined && port !== Number(match[1]))) return '';
+  try { process.kill(pid, 0); }
+  catch (err) { if (err.code !== 'EPERM') return ''; }
+  return url;
+}
+
+function showConfig() {
+  let settings;
+  try {
+    const raw = fs.readFileSync(stateFile, 'utf8').trim();
+    if (raw) settings = JSON.parse(raw)?.settings;
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  const mobile_url = liveMobileUrl();
+  console.log(JSON.stringify({
+    ok: true, model: validModel(settings?.model) ? settings.model : DEFAULT_MODEL,
+    service_tier: serviceTier(settings), efforts: configuredEfforts(settings), models_by_category: categoryModels(settings),
+    mobile_url, mobile_bridge_alive: Boolean(mobile_url),
+  }));
+}
+
 function metadata(opts) {
   const workspace = opts.workspace && directory(opts.workspace);
   const file = opts.path && imagePath(opts.path);
@@ -230,11 +282,7 @@ function metadata(opts) {
         settings.model = model;
         return { ok: true, model };
       }
-      const models_by_category = {};
-      for (const key of EFFORT_CATEGORIES) {
-        const value = validCategoryModel(settings, key);
-        if (value) models_by_category[key] = value;
-      }
+      const models_by_category = categoryModels(settings);
       if (reset) delete models_by_category[category];
       else models_by_category[category] = model;
       if (Object.keys(models_by_category).length) settings.models_by_category = models_by_category;
@@ -249,11 +297,7 @@ function metadata(opts) {
         return { ok: true, reset, efforts: DEFAULT_EFFORTS };
       }
       settings.efforts = { ...settings.efforts, [category]: effort };
-      const efforts = { ...DEFAULT_EFFORTS };
-      for (const key of EFFORT_CATEGORIES) {
-        if (EFFORT_LEVELS.includes(settings.efforts[key])) efforts[key] = settings.efforts[key];
-      }
-      return { ok: true, category, effort, efforts };
+      return { ok: true, category, effort, efforts: configuredEfforts(settings) };
     }
     const c = conversation(state, opts, workspace);
     if (file) return registerImage(c, file, opts.label);
@@ -427,9 +471,8 @@ function startRun(opts, workspace, images, spec) {
   return update(state => {
     const c = conversation(state, opts, workspace, phase);
     const category = effortCategory(role, opts.mode);
-    const model = opts.model || validCategoryModel(state.settings, category) || state.settings?.model || 'gpt-6.3-astra';
-    const tier = state.settings?.service_tier;
-    const service_tier = opts['service-tier'] || (enums['service-tier'].includes(tier) ? tier : 'default');
+    const model = opts.model || validCategoryModel(state.settings, category) || state.settings?.model || DEFAULT_MODEL;
+    const service_tier = opts['service-tier'] || serviceTier(state.settings);
     const run = {
       run_id: id, conv_id: c.conv_id, workspace, project_name: c.project_name, role,
       label: opts.label || role, mode: opts.mode, phase: c.phase, task_tier: c.task_tier,
@@ -664,6 +707,7 @@ try {
   const opts = parse(process.argv.slice(2));
   if (modes.includes(opts.mode)) process.exitCode = await runCodex(opts);
   else if (opts.mode === 'doctor') process.exitCode = doctor();
+  else if (opts.mode === 'show-config') showConfig();
   else if (opts.mode === 'cleanup-worktree') cleanup(opts);
   else metadata(opts);
 } catch (err) {

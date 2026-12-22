@@ -1,12 +1,12 @@
 {
   "name": "astra-architect",
   "displayName": "Codex 工作台",
-  "description": "完全独立自包含的顶级架构师协同插件：内置专属运行器与毛玻璃质感右侧「Codex 工作台」，支持自由切换模型/响应速度、按场景配置思考强度与模型、查看代码 Diff 与多路对比、双层折叠报告，以及自动检测与一键无损更新。",
-  "version": "2.5.0",
+  "description": "完全独立自包含的顶级架构师协同插件：内置专属运行器与毛玻璃质感「Codex 工作台」（支持桌面 Sidecar 与 Antigravity Mobile 手机版 Remote Control 预览），支持模型/速度/分场景思考强度配置、代码 Diff 与多路对比、双层折叠报告与一键无损更新。",
+  "version": "2.6.0",
   "changelog": [
-    "详情区新增「变更 (Diff)」红绿代码视图、报告美化排版与「整板 + 分节 + 代码块」双层收起",
-    "多路审查/方案新增「对比」视图，任务列表支持筛选、清理已中断、单条删除、全停与缓存命中统计",
-    "配置页支持响应速度（标准/极速）、按场景选模型、完成桌面提醒，并增强代理更新兜底与更新日志预览"
+    "新增 Antigravity Mobile 手机版适配：桌面 Sidecar 伴生本机回环预览端口（默认 http://localhost:18790），支持手机 Remote Control 直接点开毛玻璃工作台与 ?conv= 对话深链",
+    "针对 iPhone / Android / 折叠屏与 iPad 优化触控热区、刘海与底部手势安全区、选中态防误删，并新增 X-Astra-Client 防跨站保护",
+    "新增 run-astra.mjs show-config 命令与手机纯聊天快捷改配置支持，设置页可一键复制手机预览地址"
   ],
   "repository": "https://github.com/1017293270/codex_working",
   "logo": "assets/logo.svg",

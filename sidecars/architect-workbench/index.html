@@ -3,7 +3,7 @@
 <head>
   <script src="/preload.js"></script>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Codex 工作台</title>
   <style>
     :root {
@@ -170,8 +170,14 @@
     }
     [hidden] { display: none !important; }
     ::selection { background: color-mix(in srgb, var(--aw-accent) 24%, transparent); }
+    body, #settingsView, #compareView {
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+    }
+    #list, #viewport, #settingsView, #compareView { -webkit-overflow-scrolling: touch; }
     body {
       height: 100vh;
+      height: 100dvh;
       margin: 0;
       display: flex;
       flex-direction: column;
@@ -206,6 +212,10 @@
       stroke-linecap: round;
       stroke-linejoin: round;
     }
+    button, select, summary {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
     button, select { font: inherit; color: inherit; cursor: pointer; }
     button {
       display: inline-flex;
@@ -235,12 +245,14 @@
       backdrop-filter: blur(14px) saturate(145%);
     }
     .bar, .settings-header {
+      --header-padding: 13px;
       display: flex;
       align-items: center;
       flex: none;
       min-height: 66px;
       gap: 9px;
-      padding: 13px 19px;
+      padding: var(--header-padding) 19px;
+      padding-top: calc(var(--header-padding) + env(safe-area-inset-top, 0px));
       background: var(--aw-bar-glass);
       border-bottom: 1px solid var(--aw-line);
     }
@@ -436,8 +448,16 @@
     }
     @media (hover: hover) {
       .task-item:not(:hover,:focus-within) .task-del { opacity: 0; }
+      .task-item:is(:hover,:focus-within) .task-del:enabled { opacity: 1; }
     }
-    .task-item:is(:hover,:focus-within) .task-del:enabled { opacity: 1; }
+    @media (pointer: coarse), (hover: none) {
+      #list .task-del { visibility: hidden; opacity: 0; pointer-events: none; }
+      #list .task-item:has(.task[aria-pressed="true"]) .task-del {
+        visibility: visible;
+        opacity: .82;
+        pointer-events: auto;
+      }
+    }
     .task-del:is(:hover,:focus-visible) { color: var(--aw-rose-ink); background: var(--aw-rose-bg); }
     .meta { display: flex; align-items: center; gap: 12px; font-size: .92rem; color: var(--aw-muted); }
     .meta time { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -510,6 +530,7 @@
     #toggleReader svg { width: 13px; height: 13px; }
     #reader[data-collapsed="true"] {
       flex: 0 0 auto;
+      margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       border-radius: 14px;
     }
     #reader[data-collapsed="true"] :is(#activity,#viewport,#jumpLatest,.switch,#copy,#stop,#sheetHandle) { display: none; }
@@ -652,7 +673,7 @@
       flex: 1;
       overflow: auto;
       overflow-anchor: none;
-      padding: 16px 18px 72px;
+      padding: 16px 18px calc(72px + env(safe-area-inset-bottom, 0px));
       font-size: 1.04rem;
       line-height: 1.7;
       overflow-wrap: anywhere;
@@ -911,7 +932,7 @@
       position: absolute;
       z-index: 2;
       right: 16px;
-      bottom: 14px;
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
       height: 30px;
       padding: 0 12px;
       font-size: .9rem;
@@ -949,8 +970,8 @@
     #recent { display: block; padding: 4px 9px; margin: 10px auto 0; text-decoration: underline; }
     #toast {
       position: fixed;
-      bottom: 16px;
-      inset-inline: 0;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      inset-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
       width: fit-content;
       margin: auto;
       z-index: 3;
@@ -963,7 +984,7 @@
       border-radius: 24px;
       pointer-events: none;
       white-space: nowrap;
-      max-width: calc(100% - 24px);
+      max-width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -998,7 +1019,15 @@
     }
     #saveBadge[data-state="busy"]::before { background: var(--aw-amber); box-shadow: 0 0 0 2px var(--aw-amber-edge); }
     #saveBadge[data-state="error"]::before { background: var(--aw-rose); box-shadow: 0 0 0 2px var(--aw-rose-edge); }
-    .settings-content { display: grid; gap: 14px; padding: 20px; max-width: 740px; margin: auto; }
+    .settings-content {
+      --content-padding: 20px;
+      display: grid;
+      gap: 14px;
+      padding: var(--content-padding);
+      padding-bottom: calc(var(--content-padding) + env(safe-area-inset-bottom, 0px));
+      max-width: 740px;
+      margin: auto;
+    }
     .glass-card {
       min-width: 0;
       padding: 14px;
@@ -1145,6 +1174,17 @@
     }
     .version-info { flex: 1 1 15em; min-width: 0; }
     .version-card h2 { justify-content: flex-start; gap: 7px; flex-wrap: wrap; }
+    #mobileBridgeRow { flex-wrap: nowrap; }
+    #mobileUrlText {
+      display: block;
+      margin-top: 4px;
+      padding: 0;
+      background: transparent;
+      font-size: .84rem;
+      line-height: 1.45;
+      color: var(--aw-muted);
+      user-select: all;
+    }
     #currentVersion { max-width: 100%; font-variant-numeric: tabular-nums; }
     #updateStatus { margin: 3px 0 0; }
     #updateStatus.available { color: var(--aw-rust); }
@@ -1221,7 +1261,7 @@
       .task-tools { gap: 3px; }
       .task-tools button, .task-tools select { padding-inline: var(--compact-padding); }
       .task-tools select { padding-right: 0; }
-      .settings-content { padding: 14px; gap: 13px; }
+      .settings-content { --content-padding: 14px; gap: 13px; }
       .effort-row { grid-template-columns: minmax(0, 1fr); padding-block: 12px; }
       .effort-row > div:has(.cat-model-select:not([hidden])) {
         display: grid;
@@ -1232,7 +1272,7 @@
       .cat-model-select { grid-area: 1 / 2 / 3; margin-top: 0; }
       .role-warning { grid-column: 1 / -1; }
       .segments button { height: 30px; }
-      .settings-header { padding: 12px; gap: 8px; min-height: 56px; flex-wrap: wrap; }
+      .settings-header { --header-padding: 12px; padding-inline: 12px; gap: 8px; min-height: 56px; flex-wrap: wrap; }
       .settings-header h1 { font-size: 1.08rem; }
       #compareKind button { padding-inline: 8px; }
       .glass-button { padding-inline: 8px; }
@@ -1290,7 +1330,7 @@
       .task-head:has(#openCompare:not([hidden]) ~ #cleanupStaleBtn:not([hidden])) .count-label { display: none; }
     }
     @media (max-height: 520px) {
-      .bar { min-height: 46px; padding-block: 8px; }
+      .bar { min-height: 46px; --header-padding: 8px; }
       #toggle { height: 34px; }
       #list { max-height: 24vh; }
       .task { height: 36px; }
@@ -1328,6 +1368,24 @@
     @media (max-width: 355px) {
       .scope { flex-shrink: 1; }
       .meta { font-size: .78rem; }
+    }
+    @media (pointer: coarse) {
+      .bar :is(.picker,.icon,.glass-button) { min-height: 36px; }
+      .icon { width: 36px; height: 36px; }
+      .task { height: 44px; }
+      #list:has(.task-del) .task { padding-right: 42px; }
+      .task-del { width: 34px; height: 34px; }
+      #toggle { min-height: 42px; }
+      .segments button { height: 34px; }
+      .switch button { height: 32px; }
+      .detail { padding-top: 24px; }
+      #sheetHandle { height: 24px; }
+      #toggleReader, #copyMobileUrl { min-height: 34px; }
+      .md-section > summary, .diff-file > summary { min-height: 40px; }
+    }
+    @media (pointer: coarse) and (max-width: 355px) {
+      #workbench { --compact-padding: 3px; }
+      .actions { flex-wrap: wrap; }
     }
     @media (prefers-reduced-motion: reduce) {
       button:enabled:active { transform: none; }
@@ -1464,7 +1522,7 @@
         <button data-kind="all" aria-pressed="false">全部</button>
       </div>
     </header>
-    <div class="settings-content" id="compareResults" aria-live="polite"></div>
+    <div class="settings-content compare-content" id="compareResults" aria-live="polite"></div>
   </main>
   <main id="settingsView" aria-labelledby="settingsTitle" hidden>
     <header class="settings-header">
@@ -1522,6 +1580,14 @@
           </div>
           <button id="notifyToggle" role="switch" aria-checked="false" aria-labelledby="notifyLabel" aria-describedby="notifyHint"></button>
         </div>
+        <div class="setting-row" id="mobileBridgeRow" hidden>
+          <div class="version-info">
+            <h2>手机预览</h2>
+            <p class="role-description">在手机 Remote Control 对话中打开以下地址</p>
+            <code id="mobileUrlText"></code>
+          </div>
+          <button class="glass-button" id="copyMobileUrl" aria-describedby="mobileUrlText">复制地址</button>
+        </div>
       </section>
       <footer class="glass-card settings-note">新任务将按场景使用所选模型和思考强度，单次口头指定优先生效。</footer>
     </div>
@@ -1556,9 +1622,12 @@
     });
     applyHostTheme(hostBackground());
 
+    const convPattern = /^conv-[\w.-]+$/;
     function hostKey() {
-      const convKey = (window.sidecar && window.sidecar.conversationId) ? ("conv-" + window.sidecar.conversationId) : "";
-      return convKey;
+      if (window.sidecar?.conversationId) return 'conv-' + window.sidecar.conversationId;
+      const conv = new URLSearchParams(location.search).get('conv') ||
+        new URLSearchParams(location.hash.slice(1)).get('conv');
+      return convPattern.test(conv) ? conv : '';
     }
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -2290,15 +2359,11 @@
       drawUpdate();
       let result;
       try {
-        // Read the error body on 409/502 as well as successful responses.
-        const response = await fetcher('/api/update', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
-        });
-        result = await response.json();
-        if (!response.ok || !result?.ok || !result.version) throw new Error('update');
-      } catch {
+        result = await post('/api/update', {});
+        if (!result.version) throw new Error('update');
+      } catch (err) {
         updating = false;
-        const message = '更新失败，' + (result?.error || '请检查网络后重试');
+        const message = '更新失败，' + (err.detail || result?.error || '请检查网络后重试');
         drawUpdate(message);
         toast(message, 5000);
         return;
@@ -2344,6 +2409,13 @@
     });
 
     const boardConv = () => scope || board.selected_conv_id || board.conversation?.conv_id || selectedRun()?.conv_id || host;
+    function drawMobileBridge() {
+      const mobileUrl = board?.mobile_url || '';
+      const conv = mobileUrl && (scope || host || boardConv());
+      $('mobileBridgeRow').hidden = !mobileUrl;
+      setText($('mobileUrlText'), convPattern.test(conv) ?
+        mobileUrl.replace(/\/$/, '') + '/?conv=' + encodeURIComponent(conv) : mobileUrl);
+    }
     let compareVersion = 0;
     function compareCard(r) {
       const findings = r.findings || [];
@@ -2928,18 +3000,21 @@
     async function request(path, params, options) {
       const url = path + (params ? '?' + new URLSearchParams(params) : '');
       const res = await fetcher(url, { cache: 'no-store', ...options });
-      if (!res.ok) {
+      // Update failures can include a useful explanation even on HTTP 409/502.
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
         const err = new Error(path);
         err.status = res.status;
+        err.detail = data?.error;
         throw err;
       }
-      const data = await res.json();
-      if (!data.ok) throw new Error(path);
       return data;
     }
     function post(path, body) {
       return request(path, null, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Astra-Client': 'workbench' },
+        body: JSON.stringify(body)
       });
     }
     function abortStream() {
@@ -3010,6 +3085,7 @@
       $('taskFilter').value = 'all';
       if (!compareView.hidden) closeCompare();
       board = feed = null;
+      drawMobileBridge();
       selected = '';
       $('tasks').hidden = $('reader').hidden = $('empty').hidden = $('count').hidden = true;
       $('list').replaceChildren();
@@ -3067,6 +3143,7 @@
           if (!feed.controller && (transitioned || manual || feed.error ||
               incoming.updated_at !== previous.updated_at)) streamRun(id);
         }
+        drawMobileBridge();
         drawTasks();
         if (manual) toast('已刷新');
       } catch {
@@ -3108,11 +3185,11 @@
       if (!button.classList.contains('copied')) return;
       clearTimeout(copyTimers.get(button));
       button.classList.remove('copied');
-      button.querySelector('use').setAttribute('href', '#duplicate');
+      button.querySelector('use')?.setAttribute('href', '#duplicate');
       const label = button.querySelector('span');
       if (label) label.textContent = '复制';
     }
-    async function copy(text, button) {
+    async function copy(text, button, message = '已复制') {
       const currentFeed = feed, currentMode = mode;
       try {
         await navigator.clipboard.writeText(text);
@@ -3128,10 +3205,10 @@
         if (!ok) return toast('复制失败，请手动选择文本');
       }
       if (feed !== currentFeed || mode !== currentMode) return;
-      toast('已复制', 1400);
+      toast(message, 1400);
       resetCopy(button);
       button.classList.add('copied');
-      button.querySelector('use').setAttribute('href', '#check');
+      button.querySelector('use')?.setAttribute('href', '#check');
       const label = button.querySelector('span');
       if (label) label.textContent = '已复制';
       copyTimers.set(button, setTimeout(() => resetCopy(button), 1400));
@@ -3173,6 +3250,7 @@
     $('recent').onclick = () => changeScope('*');
     $('refresh').onclick = () => poll(true);
     $('stop').onclick = stop;
+    $('copyMobileUrl').onclick = event => copy($('mobileUrlText').textContent, event.currentTarget, '已复制手机预览地址');
     $('copy').onclick = () => {
       const text = mode === 'diff' ? feed.patches : mode === 'process' ? processSummary(feed.items) :
         mode === 'prompt' ? feed.detail?.prompt?.markdown : outputText();

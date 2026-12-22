@@ -1,4 +1,4 @@
-# Codex 工作台 · 顶级架构师默认研发工作流（完全独立自包含 v2.5）
+# Codex 工作台 · 顶级架构师默认研发工作流（完全独立自包含 v2.6）
 
 > 本插件完全独立运行（内置专属 `run-astra.mjs` 运行器与独立右侧极简 `[Codex 工作台](sidecar://astra-architect/architect-workbench/)`，**不依赖任何其他插件**）。插件开启期间，在实质性软件工程与研发任务中默认生效；在 Plugins 页关闭即可一键停用。
 
@@ -15,3 +15,4 @@
 4. **按需多路并行开发**：可拆成 2–4 个文件无交集模块时，先锁共享契约，同一回合并行派出多路 Codex（Git 仓库优先 `--worktree` 物理隔离），完工后统一集成联调。
 5. **反钻牛角尖护栏**：每次派发锁定 `Locked Decisions`、`Allowed Scope`、`Non-Goals`、遵循用户在工作台按场景配置的思考强度（未配置时默认 `high`；仅用户当轮明确要求覆盖时显式传 `--effort`）及「2–3 次卡点硬熔断」条款。
 6. **事后审核由用户选择（严禁擅自强制拉起）**：除非用户在需求中已明确要求「顺便做审查 / 交叉验证」，否则 Codex 施工并跑通现场自测后，**不要擅自强制发起独立审核**；先向用户清晰汇报改动与自测结果，并在末尾主动询问用户是否需要拉起 1 路独立审查或 2 路并行交叉验证（用户点头后再发起，用防御性工程措辞防安全过滤器误杀，最多 2 轮收敛）。
+7. **手机版（Antigravity Mobile Remote Control）快捷协同**：当用户在手机端说「打开工作台 / 看下进度」时，先执行 `run-astra.mjs show-config` 获取 `mobile_url`（若伴生桥接未启动可后台拉起 standalone 预览），直接返回可点击的 `http://localhost:<port>/?conv=conv-<Conversation ID>` 供手机内置隔离预览打开；当用户口头说「查看当前配置 / 把审查改成超高 / 切极速模式 / 改模型」时，直接用 `run-astra.mjs show-config | set-model | set-effort | set-service-tier` 即时修改并回报结果（免走 Codex 派发）。
